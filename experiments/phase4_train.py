@@ -141,7 +141,8 @@ def main():
 
     images = load_images(args.data)
     assert len(images) > args.n_test, f"no images found in {args.data}"
-    train, tests = images[: -args.n_test], [centre_crop(im) for im in images[-args.n_test :]]
+    train = [im for im in images[: -args.n_test] if min(im.shape) >= args.crop]  # e.g. 0830 is 408 px tall
+    tests = [centre_crop(im) for im in images[-args.n_test :]]
 
     net = TinyHoloNet(cfg, args.width, args.head, args.bits, args.tau).to(device)
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
