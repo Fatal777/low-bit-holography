@@ -1,0 +1,18 @@
+{
+  "wavelength_m": 5.2e-07,
+  "pixel_pitch_m": 6.4e-06,
+  "distance_m": 0.2,
+  "resolution": [
+    512,
+    512
+  ],
+  "seed": 0,
+  "distances_m": [
+    0.0,
+    0.01,
+    0.05,
+    0.2,
+    0.5
+  ],
+  "half_width_m": 0.00025
+}

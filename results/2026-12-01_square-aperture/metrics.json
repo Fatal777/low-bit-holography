@@ -1,0 +1,22 @@
+{
+  "0": {
+    "fresnel_number": Infinity,
+    "centre_line_rel_err": 1.1996140609422388e-07
+  },
+  "0.01": {
+    "fresnel_number": 12.289969230769227,
+    "centre_line_rel_err": 0.03205395682753946
+  },
+  "0.05": {
+    "fresnel_number": 2.4579938461538453,
+    "centre_line_rel_err": 0.0023901716585250305
+  },
+  "0.2": {
+    "fresnel_number": 0.6144984615384613,
+    "centre_line_rel_err": 0.000839581041434102
+  },
+  "0.5": {
+    "fresnel_number": 0.24579938461538453,
+    "centre_line_rel_err": 0.0033116851949073333
+  }
+}
