@@ -43,6 +43,8 @@ from `config.json` + seed). `comparison.png`, `table.md`, `metrics.json` and `co
 - Phase 2 (GS, DPAC, SGD): done. See `results/2026-12-01_2d-compare-z20cm/` and `..._z5cm/`.
   SGD is best everywhere. At 20 cm DPAC beats GS, because the band limit acts as the low-pass filter DPAC needs;
   at 5 cm (no such filtering) the expected order SGD > GS > DPAC appears.
+- Phase 3 (bit depth, colour, multi-plane, time multiplexing): done. See `results/phase3_summary.md`.
+- Phase 4 (tiny network with native low-bit phase output): in progress. `holo/tinynet.py`, `experiments/phase4_train.py`.
 
 ## License note
 
