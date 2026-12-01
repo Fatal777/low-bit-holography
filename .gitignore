@@ -8,3 +8,5 @@ odak.log
 results/**/*_recon.png
 results/**/*_phase.png
 results/**/*_panel.png
+# model checkpoints (regenerable; resume files)
+results/**/ckpt.pt

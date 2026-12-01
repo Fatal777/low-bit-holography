@@ -1,0 +1,116 @@
+"""Phase 4: a tiny feed-forward network whose output is a native N-bit (default 4-bit) SLM phase.
+
+The idea
+--------
+Real-time hologram networks (HoloNet, Peng et al. 2020, and successors) output a continuous
+phase, which is rounded to the SLM's 2^bits levels afterwards. At 4 bits (16 levels) that
+rounding costs a lot of quality. Iterative quantisation-aware solvers (Choi et al. 2022) avoid
+the loss but take seconds per frame. Here the network's *output* is already one of the 16
+levels at every pixel, and it is trained through the quantiser, so it learns to place the
+rounding error where it hurts the image least.
+
+Why the network starts with a physics step (no learned weights)
+---------------------------------------------------------------
+Light from one SLM pixel spreads sideways as it travels. At 20 cm with green light and a 6.4 um
+pitch, it can land up to ~1000 pixels away. A tiny CNN only sees a few dozen pixels around each
+output pixel, so it cannot learn that long-range spreading itself. Instead we do it exactly with
+our angular spectrum propagator: back-propagate the target from the image plane to the SLM plane,
+u = P_-z(sqrt(target)). That is the complex field the SLM *should* emit (what DPAC starts from too).
+The CNN then only has a local job: turn this complex field (whose amplitude varies) into a
+phase-only, quantised pattern. Think of it as a learned 4-bit DPAC.
+
+Output heads (the main ablation)
+--------------------------------
+Both heads start from the same prior, the phase of u, and the CNN learns a correction.
+  "ste"   : phase = angle(u) + CNN residual, rounded to the nearest level. Gradient: straight-through
+            estimator (pretend rounding is the identity), as in holo/slm.py.
+  "round" : same as "ste" but trained with *continuous* phase and rounded only at test time.
+            This is the usual practice and the key baseline: it never sees the quantiser in training.
+  "gumbel": 16 scores (logits) per pixel, one per allowed level; the pixel shows the level with the
+            highest score. logits_k = kappa * cos(level_k - angle(u)) + CNN_k, so at init the winner is
+            the level nearest angle(u). Training uses straight-through Gumbel-softmax (Choi et al. 2022):
+            the forward pass is a hard one-hot pick, the backward pass uses the gradient of a noisy
+            softmax. This head matches a 16-level device natively.
+
+The model returns both the phase (radians, exactly on the level grid unless head="round" in
+training) and the SLM field exp(i*phase). The loss propagates the field, because for the gumbel
+head the field is the differentiable sum_k y_k exp(i*level_k), which avoids the 2*pi wrap problem
+of averaging angles.
+"""
+
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from holo.propagation import propagate_asm
+from holo.slm import quantize, quantize_ste
+
+
+def _block(cin, cout, stride=1):
+    return nn.Sequential(
+        nn.Conv2d(cin, cout, 3, stride, 1), nn.ReLU(inplace=True), nn.Conv2d(cout, cout, 3, 1, 1), nn.ReLU(inplace=True)
+    )
+
+
+class TinyHoloNet(nn.Module):
+    """target amplitude (B, 1, H, W), H and W divisible by 4 -> (phase, slm_field), both (B, 1, H, W).
+
+    width sets the size: ~7k params at 4, ~30k at 8, ~118k at 16, ~470k at 32 (a 3-level U-Net).
+    """
+
+    def __init__(self, cfg, width=8, head="ste", bits=4, tau=1.0):
+        super().__init__()
+        assert head in ("ste", "round", "gumbel")
+        self.cfg, self.head, self.bits, self.tau = cfg, head, bits, tau
+        c, L = width, 2**bits
+        out_ch = L if head == "gumbel" else 1
+        self.e1, self.e2, self.e3 = _block(2, c), _block(c, 2 * c, 2), _block(2 * c, 4 * c, 2)
+        self.d2, self.d1 = _block(6 * c, 2 * c), _block(3 * c, c)
+        self.out = nn.Conv2d(c, out_ch, 1)
+        nn.init.zeros_(self.out.weight)  # start exactly at the physics prior
+        nn.init.zeros_(self.out.bias)
+        self.register_buffer("levels", torch.arange(-L // 2, L // 2) * (2 * math.pi / L))  # same grid as slm.quantize
+        self.kappa = nn.Parameter(torch.tensor(4.0))  # how sharply the gumbel prior prefers the nearest level
+
+    def forward(self, target_amp):
+        cfg = self.cfg
+        u = propagate_asm(target_amp.to(torch.complex64), -cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m)
+        u = u / (u.abs().pow(2).mean((-2, -1), keepdim=True).sqrt() + 1e-8)  # unit RMS: brightness-independent input
+        x = torch.cat([u.real, u.imag], 1)
+        e1 = self.e1(x)
+        e2 = self.e2(e1)
+        e3 = self.e3(e2)
+        d2 = self.d2(torch.cat([F.interpolate(e3, scale_factor=2), e2], 1))
+        d1 = self.d1(torch.cat([F.interpolate(d2, scale_factor=2), e1], 1))
+        out, prior = self.out(d1), u.angle()
+
+        if self.head == "gumbel":
+            logits = self.kappa * torch.cos(self.levels[:, None, None] - prior) + out  # (B, L, H, W)
+            if self.training:
+                # ponytail: fixed tau; Choi et al. anneal it. Add a schedule if training stalls.
+                y = F.gumbel_softmax(logits, tau=self.tau, hard=True, dim=1)
+            else:
+                y = F.one_hot(logits.argmax(1), len(self.levels)).permute(0, 3, 1, 2).to(logits.dtype)
+            phase = (y * self.levels[:, None, None]).sum(1, keepdim=True)
+            field = (y * torch.exp(1j * self.levels[:, None, None])).sum(1, keepdim=True)
+            return phase, field
+
+        phase = prior + out
+        if self.head == "ste":
+            phase = quantize_ste(phase, self.bits)
+        elif not self.training:  # "round": continuous in training, rounded at test time
+            phase = quantize(phase, self.bits)
+        return phase, torch.exp(1j * phase)
+
+
+def recon_amp(field, cfg):
+    """Amplitude at the image plane for an SLM field."""
+    return propagate_asm(field, cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs()
+
+
+def holo_loss(amp, target_amp):
+    """MSE after the per-image least-squares brightness fit (same idea as holo/algorithms/sgd.py, per image)."""
+    s = (amp * target_amp).sum((1, 2, 3), keepdim=True) / ((amp * amp).sum((1, 2, 3), keepdim=True) + 1e-12)
+    return F.mse_loss(s.detach() * amp, target_amp)

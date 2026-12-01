@@ -67,10 +67,13 @@ import torch.nn.functional as F
 
 @lru_cache(maxsize=16)  # iterative methods call this hundreds of times with the same arguments
 def transfer_function(shape, z, wavelength, pitch, band_limit=True, device=None):
-    """ASM transfer function H(fx, fy) for an (H, W) grid, in unshifted FFT order (complex64)."""
+    """ASM transfer function H(fx, fy) for an (H, W) grid, in unshifted FFT order (complex64).
+
+    Built on the CPU in float64 and moved to `device` at the end: Apple's MPS GPU backend has no float64.
+    """
     ny, nx = shape
-    fy = torch.fft.fftfreq(ny, d=pitch, dtype=torch.float64, device=device)
-    fx = torch.fft.fftfreq(nx, d=pitch, dtype=torch.float64, device=device)
+    fy = torch.fft.fftfreq(ny, d=pitch, dtype=torch.float64)
+    fx = torch.fft.fftfreq(nx, d=pitch, dtype=torch.float64)
     FY, FX = torch.meshgrid(fy, fx, indexing="ij")
     fz_sq = 1 / wavelength**2 - FX**2 - FY**2
     keep = fz_sq > 0  # evanescent components dropped
@@ -79,7 +82,7 @@ def transfer_function(shape, z, wavelength, pitch, band_limit=True, device=None)
         fx_lim = 1 / (wavelength * math.sqrt((2 * z / (nx * pitch)) ** 2 + 1))
         keep &= (FX.abs() < fx_lim) & (FY.abs() < fy_lim)
     phase = 2 * math.pi * z * torch.sqrt(fz_sq.clamp(min=0))
-    return torch.polar(keep.double(), phase).to(torch.complex64)
+    return torch.polar(keep.double(), phase).to(torch.complex64).to(device)
 
 
 def propagate_asm(field, z, wavelength, pitch, pad=True, band_limit=True):
