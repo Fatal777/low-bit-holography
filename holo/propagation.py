@@ -59,11 +59,13 @@ frequency, so we build H in float64 and cast to complex64 at the end.
 """
 
 import math
+from functools import lru_cache
 
 import torch
 import torch.nn.functional as F
 
 
+@lru_cache(maxsize=16)  # iterative methods call this hundreds of times with the same arguments
 def transfer_function(shape, z, wavelength, pitch, band_limit=True, device=None):
     """ASM transfer function H(fx, fy) for an (H, W) grid, in unshifted FFT order (complex64)."""
     ny, nx = shape
@@ -96,3 +98,9 @@ def propagate_asm(field, z, wavelength, pitch, pad=True, band_limit=True):
     if pad:
         out = out[..., py : py + ny, px : px + nx]
     return out
+
+
+def field_at_image(phase, cfg):
+    """Simulated display: a unit-amplitude plane wave hits the phase-only SLM, giving the field
+    exp(i*phase) right after it, which then travels cfg.distance_m to the image plane."""
+    return propagate_asm(torch.exp(1j * phase), cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m)

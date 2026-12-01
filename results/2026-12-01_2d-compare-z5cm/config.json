@@ -1,0 +1,24 @@
+{
+  "wavelength_m": 5.2e-07,
+  "pixel_pitch_m": 6.4e-06,
+  "distance_m": 0.05,
+  "resolution": [
+    512,
+    512
+  ],
+  "seed": 0,
+  "iters": 500,
+  "lr": 0.1,
+  "init_phase_range": 0.1,
+  "methods": [
+    "gs",
+    "dpac",
+    "sgd"
+  ],
+  "images": [
+    "hopper",
+    "terrain",
+    "chart"
+  ],
+  "device": "cpu"
+}

@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 odak.log
+# per-run images: big, regenerable from config.json + seed (comparison.png + metrics are committed)
+results/**/*_recon.png
+results/**/*_phase.png
+results/**/*_panel.png

@@ -24,6 +24,13 @@ class Config:
     distance_m: float = 0.20
     resolution: tuple[int, int] = (512, 512)  # (H, W) dev crop
     seed: int = 0
+    # Iterative algorithms (GS, SGD)
+    iters: int = 500
+    lr: float = 0.1  # Adam step size for SGD (radians). 0.05-0.1 work; 0.01 is too slow for 500 iters.
+    # SGD init: uniform in +-(range * pi). Small range = nearly flat starting phase. A full-range
+    # random start (1.0) makes a random-phase image field (speckle) and SGD stalls at ~18.5 dB
+    # instead of ~26 dB on 'hopper' at 20 cm (200-iter sweep, 2026-12-01).
+    init_phase_range: float = 0.1
 
 
 def get_device() -> torch.device:
