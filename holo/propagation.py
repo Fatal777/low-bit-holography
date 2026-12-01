@@ -100,7 +100,20 @@ def propagate_asm(field, z, wavelength, pitch, pad=True, band_limit=True):
     return out
 
 
-def field_at_image(phase, cfg):
+def field_at_image(phase, cfg, z=None):
     """Simulated display: a unit-amplitude plane wave hits the phase-only SLM, giving the field
-    exp(i*phase) right after it, which then travels cfg.distance_m to the image plane."""
-    return propagate_asm(torch.exp(1j * phase), cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m)
+    exp(i*phase) right after it, which then travels z (default cfg.distance_m) to the image plane."""
+    z = cfg.distance_m if z is None else z
+    return propagate_asm(torch.exp(1j * phase), z, cfg.wavelength_m, cfg.pixel_pitch_m)
+
+
+def perceived_amp(phase, cfg, z=None):
+    """Amplitude the eye perceives from K frames shown in quick succession (phase: (K, C, H, W)).
+
+    The eye integrates *intensity* over time, so frames add as sqrt(mean_k |u_k|^2), not as fields.
+    Different frames are never shown at the same instant, so they can't interfere with each other.
+    """
+    u = field_at_image(phase, cfg, z)
+    if u.shape[0] == 1:
+        return u.abs()
+    return ((u.abs() ** 2).mean(0, keepdim=True) + 1e-12).sqrt()  # eps keeps sqrt's gradient finite at 0

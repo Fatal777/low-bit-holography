@@ -72,3 +72,38 @@ def test_sgd_beats_gs(small_problem):
     seed_everything(0)
     q_sgd = quality(METHODS["sgd"](target_amp, cfg), cfg, target, target_amp)
     assert q_sgd > q_gs
+
+
+# ---- Phase 3: SLM quantisation, time multiplexing, multi-plane ----
+
+from holo.slm import quantize, quantize_ste  # noqa: E402
+from holo.propagation import perceived_amp  # noqa: E402
+
+
+@pytest.mark.parametrize("bits", [1, 2, 4])
+def test_quantize_has_2_pow_bits_levels(bits):
+    q = quantize(torch.linspace(-10, 10, 10001), bits)
+    assert len(torch.unique(q.round(decimals=5))) == 2**bits
+    assert q.min() >= -math.pi and q.max() < math.pi
+
+
+def test_ste_passes_gradient_through():
+    x = torch.linspace(-3, 3, 50, requires_grad=True)
+    quantize_ste(x, 2).sum().backward()
+    assert torch.equal(x.grad, torch.ones_like(x))
+
+
+def test_single_frame_perceived_amp_is_abs():
+    phase = torch.rand(1, 1, 32, 32)
+    cfg = Config(resolution=(32, 32))
+    assert torch.allclose(perceived_amp(phase, cfg), field_at_image(phase, cfg).abs())
+
+
+def test_sgd_quantised_frames_and_planes(small_problem):
+    cfg, target, target_amp = small_problem
+    cfg = replace(cfg, bits=2, frames=3, iters=5)
+    mask = torch.zeros_like(target)
+    mask[..., :64] = 1
+    phase = METHODS["sgd"](target_amp, cfg, planes=[(0.05, mask), (0.06, 1 - mask)])
+    assert phase.shape == (3, 1, 128, 128)
+    assert len(torch.unique(phase.round(decimals=5))) <= 4

@@ -31,6 +31,8 @@ class Config:
     # random start (1.0) makes a random-phase image field (speckle) and SGD stalls at ~18.5 dB
     # instead of ~26 dB on 'hopper' at 20 cm (200-iter sweep, 2026-12-01).
     init_phase_range: float = 0.1
+    bits: int = 0  # SLM phase bit depth; 0 = continuous (ideal SLM)
+    frames: int = 1  # time-multiplexed frames per image (SGD only)
 
 
 def get_device() -> torch.device:

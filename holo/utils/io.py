@@ -46,13 +46,13 @@ def _open(name):
     return Image.open(name)
 
 
-def load_image(name, size=(512, 512)):
-    """Grayscale image as a (1, 1, H, W) float32 tensor in [0, 1], centre-cropped to size's aspect and resized.
+def load_image(name, size=(512, 512), color=False):
+    """Grayscale (or RGB if color) image as a (1, 1 or 3, H, W) float32 tensor in [0, 1], centre-cropped to size's aspect and resized.
 
     ponytail: pixel values are used directly as linear intensity (no sRGB->linear gamma). Fine for
     comparing algorithms; add the conversion if we ever compare against perceptual/display numbers.
     """
-    im = _open(name).convert("L")
+    im = _open(name).convert("RGB" if color else "L")
     h, w = size
     W, H = im.size
     if W / H > w / h:  # too wide: crop width
@@ -62,7 +62,8 @@ def load_image(name, size=(512, 512)):
         ch = round(W * h / w)
         im = im.crop((0, (H - ch) // 2, W, (H - ch) // 2 + ch))
     im = im.resize((w, h), Image.Resampling.BICUBIC)
-    return torch.from_numpy(np.asarray(im, dtype=np.float32) / 255)[None, None]
+    a = torch.from_numpy(np.asarray(im, dtype=np.float32) / 255)
+    return a.permute(2, 0, 1)[None] if color else a[None, None]
 
 
 def wrap_phase(phase):
