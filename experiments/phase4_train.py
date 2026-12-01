@@ -118,6 +118,8 @@ def main():
     ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--bits", type=int, default=4)
     ap.add_argument("--tau", type=float, default=1.0)
+    ap.add_argument("--noise-anneal", type=float, default=0.5,
+                    help="gumbel: noise scale goes 1 -> 0 linearly over this fraction of --steps (0 = no noise)")
     ap.add_argument("--crop", type=int, default=256)
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--steps", type=int, default=2000)
@@ -164,6 +166,7 @@ def main():
     t0, running = time.perf_counter(), 0.0
     while step < args.steps:
         t = random_batch(train, args.batch, args.crop, gen).to(device)
+        net.noise_scale = max(0.0, 1 - step / (args.noise_anneal * args.steps)) if args.noise_anneal else 0.0
         loss = holo_loss(recon_amp(net(t.sqrt())[1], cfg), t.sqrt())
         opt.zero_grad()
         loss.backward()

@@ -73,6 +73,10 @@ class TinyHoloNet(nn.Module):
         nn.init.zeros_(self.out.bias)
         self.register_buffer("levels", torch.arange(-L // 2, L // 2) * (2 * math.pi / L))  # same grid as slm.quantize
         self.kappa = nn.Parameter(torch.tensor(4.0))  # how sharply the gumbel prior prefers the nearest level
+        # Scale on the Gumbel noise in training. At 1.0 the hard sample is a random, often wrong level at ~70% of
+        # pixels (measured), so the image the loss sees is mostly noise. The trainer anneals it 1 -> 0; at 0 the
+        # training forward pass equals the test-time argmax, and only the soft gradient path remains.
+        self.noise_scale = 1.0
 
     def forward(self, target_amp):
         cfg = self.cfg
@@ -89,8 +93,12 @@ class TinyHoloNet(nn.Module):
         if self.head == "gumbel":
             logits = self.kappa * torch.cos(self.levels[:, None, None] - prior) + out  # (B, L, H, W)
             if self.training:
-                # ponytail: fixed tau; Choi et al. anneal it. Add a schedule if training stalls.
-                y = F.gumbel_softmax(logits, tau=self.tau, hard=True, dim=1)
+                # Straight-through Gumbel-softmax with scaled noise (F.gumbel_softmax has no noise scale).
+                # tau only shapes the backward pass; the hard forward pick depends on the noise alone.
+                g = -torch.empty_like(logits).exponential_().log()  # standard Gumbel samples
+                soft = ((logits + self.noise_scale * g) / self.tau).softmax(1)
+                hard = F.one_hot(soft.argmax(1), len(self.levels)).permute(0, 3, 1, 2).to(soft.dtype)
+                y = hard - soft.detach() + soft
             else:
                 y = F.one_hot(logits.argmax(1), len(self.levels)).permute(0, 3, 1, 2).to(logits.dtype)
             phase = (y * self.levels[:, None, None]).sum(1, keepdim=True)

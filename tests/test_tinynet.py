@@ -48,3 +48,16 @@ def test_gradients_reach_all_weights(head):
         if name == "kappa" and head != "gumbel":
             continue
         assert p.grad is not None and p.grad.abs().sum() > 0, name
+
+
+def test_gumbel_without_noise_matches_eval():
+    """With the noise annealed away, the training forward pass picks the same levels as test time."""
+    net = TinyHoloNet(CFG, width=4, head="gumbel", bits=2)
+    with torch.no_grad():
+        net.out.weight.normal_(0, 0.5)
+    net.noise_scale = 0.0
+    t = _target()
+    train_phase = net.train()(t)[0].detach()
+    with torch.no_grad():
+        eval_phase = net.eval()(t)[0]
+    assert torch.equal(train_phase, eval_phase)
