@@ -32,13 +32,18 @@ from holo.propagation import perceived_amp
 from holo.slm import quantize, quantize_ste
 
 
-def sgd(target_amp, cfg, planes=None):
-    """Returns the (quantised, if cfg.bits) phase of shape (cfg.frames, C, H, W)."""
+def sgd(target_amp, cfg, planes=None, init=None):
+    """Returns the (quantised, if cfg.bits) phase of shape (cfg.frames, C, H, W).
+
+    init: optional starting phase (e.g. a network's output) instead of the small random start.
+    """
     planes = planes or [(cfg.distance_m, None)]
     masks = torch.cat([torch.ones_like(target_amp) if m is None else m.expand_as(target_amp) for _, m in planes])
     target = target_amp * masks  # (P, C, H, W)
     shape = (cfg.frames, *target_amp.shape[1:])
-    phase = ((torch.rand(shape, device=target_amp.device) * 2 - 1) * math.pi * cfg.init_phase_range).requires_grad_()
+    if init is None:
+        init = (torch.rand(shape, device=target_amp.device) * 2 - 1) * math.pi * cfg.init_phase_range
+    phase = init.detach().clone().expand(shape).contiguous().requires_grad_()
     opt = torch.optim.Adam([phase], lr=cfg.lr)
     for _ in range(cfg.iters):
         slm = quantize_ste(phase, cfg.bits)
