@@ -47,9 +47,11 @@ def main():
     ap.add_argument("--n-test", type=int, default=20)
     ap.add_argument("--data", default="~/datasets/DIV2K/DIV2K_valid_HR")
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--lr", type=float, default=0.1, help="Adam step size (~radians each pixel moves per step)")
+    ap.add_argument("--starts", nargs="+", default=["random", "dpac", "net_ste", "net_round", "net_gumbel"])
     args = ap.parse_args()
-    cfg, device = replace(Config(), bits=2), pick_device(args.device)
-    out = Path(f"results/{date.today()}_phase4-refine-b2")
+    cfg, device = replace(Config(), bits=2, lr=args.lr), pick_device(args.device)
+    out = Path(f"results/{date.today()}_phase4-refine-b2" + ("" if args.lr == 0.1 else f"-lr{args.lr:g}"))
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps({"args": vars(args), "cfg": asdict(cfg)}, indent=2))
 
@@ -60,6 +62,7 @@ def main():
         "dpac": lambda a: dpac(a, cfg),
         **{f"net_{h}": (lambda a, n=n: n(a)[0]) for h, n in nets.items()},
     }
+    starts = {k: starts[k] for k in args.starts}
     per = {}
     for i, t in enumerate(tests):
         a = t.sqrt()
