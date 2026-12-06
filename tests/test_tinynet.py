@@ -8,7 +8,7 @@ import torch
 
 from holo import Config, seed_everything
 from holo.slm import quantize
-from holo.tinynet import TinyHoloNet, holo_loss, recon_amp
+from holo.tinynet import TinyHoloNet, UnrolledHoloNet, holo_loss, recon_amp
 
 CFG = replace(Config(), resolution=(64, 64))
 
@@ -61,3 +61,16 @@ def test_gumbel_without_noise_matches_eval():
     with torch.no_grad():
         eval_phase = net.eval()(t)[0]
     assert torch.equal(train_phase, eval_phase)
+
+
+def test_unrolled_on_grid_and_trains_through_steps():
+    """Unrolled model outputs 2-bit levels at test time, and the loss gradient reaches the network and step sizes."""
+    m = UnrolledHoloNet(CFG, width=4, bits=2, steps=2)
+    with torch.no_grad():
+        m.net.out.weight.normal_(0, 0.1)
+        phase = m.eval()(_target())[0]
+    assert torch.allclose(quantize(phase, 2), phase, atol=1e-5)
+    t = _target()
+    holo_loss(recon_amp(m.train()(t)[1], CFG), t).backward()
+    assert m.log_alpha.grad.abs().sum() > 0
+    assert m.net.e1[0].weight.grad.abs().sum() > 0

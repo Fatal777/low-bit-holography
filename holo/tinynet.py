@@ -62,7 +62,7 @@ class TinyHoloNet(nn.Module):
 
     def __init__(self, cfg, width=8, head="ste", bits=4, tau=1.0):
         super().__init__()
-        assert head in ("ste", "round", "gumbel")
+        assert head in ("ste", "round", "gumbel", "cont")  # "cont": never rounded (input to UnrolledHoloNet)
         self.cfg, self.head, self.bits, self.tau = cfg, head, bits, tau
         c, L = width, 2**bits
         out_ch = L if head == "gumbel" else 1
@@ -108,8 +108,49 @@ class TinyHoloNet(nn.Module):
         phase = prior + out
         if self.head == "ste":
             phase = quantize_ste(phase, self.bits)
-        elif not self.training:  # "round": continuous in training, rounded at test time
+        elif self.head == "round" and not self.training:  # "round": continuous in training, rounded at test time
             phase = quantize(phase, self.bits)
+        return phase, torch.exp(1j * phase)
+
+
+class UnrolledHoloNet(nn.Module):
+    """Network start + K built-in quantisation-aware gradient steps, trained end to end ("unrolled optimisation").
+
+    Why: SGD-STE from the network's output improves the image, but only after 10-20 steps; 1-2 steps barely
+    help, and larger Adam steps scramble the image (results/2026-12-04_phase4-refine-b2-lr*). Here the K
+    steps are part of the model during training, so the network learns a start that is good *after* K
+    steps, and each step's size is learned too.
+
+    Each step: phi <- phi - alpha_k * g / rms(g), where g is the gradient of the image loss (computed with
+    the rounded phase, straight-through) with respect to phi. Dividing by rms(g) makes alpha_k a step in
+    radians, independent of image brightness. Training backpropagates through these gradient steps, which
+    needs second derivatives of the propagation (create_graph=True); PyTorch's FFT supports that.
+    At test time the steps still run (each is one forward + one backward propagation).
+
+    scale="pixel" (default) instead divides each pixel's gradient by its own size, g / |g|, so every pixel
+    moves by about alpha_k, like Adam's first steps. scale="rms" (one size for the whole image) failed:
+    pixels with small gradients barely move, almost none change level, and training shrank alpha towards 0
+    (results/2026-12-06_phase4-unrolled2-w8-b2-c512).
+    """
+
+    def __init__(self, cfg, width=8, bits=2, steps=2, alpha=0.1, scale="pixel"):
+        super().__init__()
+        assert scale in ("pixel", "rms")
+        self.cfg, self.bits, self.scale = cfg, bits, scale
+        self.net = TinyHoloNet(cfg, width, "cont", bits)
+        self.log_alpha = nn.Parameter(torch.full((steps,), math.log(alpha)))
+
+    def forward(self, target_amp):
+        phi = self.net(target_amp)[0]
+        with torch.enable_grad():  # the inner gradient steps need autograd even at test time
+            if not phi.requires_grad:
+                phi = phi.detach().requires_grad_()
+            for alpha in self.log_alpha.exp():
+                loss = holo_loss(recon_amp(torch.exp(1j * quantize_ste(phi, self.bits)), self.cfg), target_amp)
+                (g,) = torch.autograd.grad(loss, phi, create_graph=self.training)
+                rms = g.pow(2).mean((1, 2, 3), keepdim=True).sqrt() + 1e-12
+                phi = phi - alpha * (g / (g.abs() + 1e-3 * rms) if self.scale == "pixel" else g / rms)
+        phase = quantize_ste(phi, self.bits) if self.training else quantize(phi.detach(), self.bits)
         return phase, torch.exp(1j * phase)
 
 

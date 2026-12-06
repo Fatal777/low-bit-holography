@@ -1,0 +1,37 @@
+{
+  "args": {
+    "head": "unrolled",
+    "unroll": 2,
+    "init_ckpt": "results/2026-12-01_phase4-round-w8-b2-c512-s10k/ckpt.pt",
+    "width": 8,
+    "bits": 2,
+    "tau": 1.0,
+    "noise_anneal": 0.5,
+    "crop": 512,
+    "batch": 4,
+    "steps": 5000,
+    "lr": 0.001,
+    "eval_every": 1000,
+    "n_test": 20,
+    "data": "~/datasets/DIV2K/DIV2K_valid_HR",
+    "device": "auto",
+    "out": "results/2026-12-06_phase4-unrolled2-w8-b2-c512",
+    "set": []
+  },
+  "cfg": {
+    "wavelength_m": 5.2e-07,
+    "pixel_pitch_m": 6.4e-06,
+    "distance_m": 0.2,
+    "resolution": [
+      512,
+      512
+    ],
+    "seed": 0,
+    "iters": 500,
+    "lr": 0.1,
+    "init_phase_range": 0.1,
+    "bits": 0,
+    "frames": 1
+  },
+  "params": 29692
+}

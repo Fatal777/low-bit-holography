@@ -26,7 +26,7 @@ from holo import Config, seed_everything
 from holo.algorithms import dpac
 from holo.metrics import psnr, ssim
 from holo.slm import quantize
-from holo.tinynet import TinyHoloNet, holo_loss, recon_amp
+from holo.tinynet import TinyHoloNet, UnrolledHoloNet, holo_loss, recon_amp
 from holo.utils.io import save_gray
 
 
@@ -114,7 +114,10 @@ def latency_ms(net, device, n=512, runs=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel"])
+    ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel", "unrolled"])
+    ap.add_argument("--unroll", type=int, default=2, help="unrolled head: built-in gradient steps")
+    ap.add_argument("--step-scale", default="pixel", choices=["pixel", "rms"], help="unrolled head: step normalisation")
+    ap.add_argument("--init-ckpt", default=None, help="start the network from this ckpt.pt (e.g. a trained round net)")
     ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--bits", type=int, default=4)
     ap.add_argument("--tau", type=float, default=1.0)
@@ -146,7 +149,13 @@ def main():
     train = [im for im in images[: -args.n_test] if min(im.shape) >= args.crop]  # e.g. 0830 is 408 px tall
     tests = [centre_crop(im) for im in images[-args.n_test :]]
 
-    net = TinyHoloNet(cfg, args.width, args.head, args.bits, args.tau).to(device)
+    if args.head == "unrolled":
+        net = UnrolledHoloNet(cfg, args.width, args.bits, args.unroll, scale=args.step_scale).to(device)
+    else:
+        net = TinyHoloNet(cfg, args.width, args.head, args.bits, args.tau).to(device)
+    if args.init_ckpt:
+        inner = net.net if args.head == "unrolled" else net
+        inner.load_state_dict(torch.load(args.init_ckpt, map_location=device)["net"])
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
     gen = torch.Generator().manual_seed(cfg.seed)
     step, history = 0, []
@@ -166,7 +175,8 @@ def main():
     t0, running = time.perf_counter(), 0.0
     while step < args.steps:
         t = random_batch(train, args.batch, args.crop, gen).to(device)
-        net.noise_scale = max(0.0, 1 - step / (args.noise_anneal * args.steps)) if args.noise_anneal else 0.0
+        if args.head == "gumbel":
+            net.noise_scale = max(0.0, 1 - step / (args.noise_anneal * args.steps)) if args.noise_anneal else 0.0
         loss = holo_loss(recon_amp(net(t.sqrt())[1], cfg), t.sqrt())
         opt.zero_grad()
         loss.backward()
