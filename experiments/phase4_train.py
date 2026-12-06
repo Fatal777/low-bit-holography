@@ -117,6 +117,7 @@ def main():
     ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel", "unrolled"])
     ap.add_argument("--unroll", type=int, default=2, help="unrolled head: built-in gradient steps")
     ap.add_argument("--step-scale", default="pixel", choices=["pixel", "rms"], help="unrolled head: step normalisation")
+    ap.add_argument("--first-order", action="store_true", help="unrolled head: don't backprop through the step directions")
     ap.add_argument("--init-ckpt", default=None, help="start the network from this ckpt.pt (e.g. a trained round net)")
     ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--bits", type=int, default=4)
@@ -127,6 +128,11 @@ def main():
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--alpha-lr", type=float, default=None, help="unrolled head: learning rate for the step sizes")
+    ap.add_argument("--schedule", default="const", choices=["const", "cosine"], help="learning-rate schedule")
+    ap.add_argument("--clip", type=float, default=0.0, help="gradient-norm clipping (0 = off)")
+    ap.add_argument("--n-val", type=int, default=0,
+                    help="hold out this many training images; keep the checkpoint with the best validation PSNR")
     ap.add_argument("--eval-every", type=int, default=500)
     ap.add_argument("--n-test", type=int, default=20)
     ap.add_argument("--data", default="~/datasets/DIV2K/DIV2K_valid_HR")
@@ -148,29 +154,37 @@ def main():
     assert len(images) > args.n_test, f"no images found in {args.data}"
     train = [im for im in images[: -args.n_test] if min(im.shape) >= args.crop]  # e.g. 0830 is 408 px tall
     tests = [centre_crop(im) for im in images[-args.n_test :]]
+    vals = [centre_crop(im) for im in train[len(train) - args.n_val :]] if args.n_val else []
+    train = train[: len(train) - args.n_val]  # validation picks the checkpoint, so the test set stays untouched
 
     if args.head == "unrolled":
-        net = UnrolledHoloNet(cfg, args.width, args.bits, args.unroll, scale=args.step_scale).to(device)
+        net = UnrolledHoloNet(cfg, args.width, args.bits, args.unroll, scale=args.step_scale,
+                              second_order=not args.first_order).to(device)
     else:
         net = TinyHoloNet(cfg, args.width, args.head, args.bits, args.tau).to(device)
     if args.init_ckpt:
         inner = net.net if args.head == "unrolled" else net
         inner.load_state_dict(torch.load(args.init_ckpt, map_location=device)["net"])
-    opt = torch.optim.Adam(net.parameters(), lr=args.lr)
+    alpha = [p for n, p in net.named_parameters() if n == "log_alpha"]
+    rest = [p for n, p in net.named_parameters() if n != "log_alpha"]
+    opt = torch.optim.Adam([{"params": rest}, {"params": alpha, "lr": args.alpha_lr or args.lr}], lr=args.lr)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.steps) if args.schedule == "cosine" else None
     gen = torch.Generator().manual_seed(cfg.seed)
-    step, history = 0, []
+    step, history, best = 0, [], -1.0
     ckpt = out / "ckpt.pt"
     if ckpt.exists():
         s = torch.load(ckpt, map_location=device)
         net.load_state_dict(s["net"])
         opt.load_state_dict(s["opt"])
         gen.set_state(s["gen"])
-        step, history = s["step"], s["history"]
+        step, history, best = s["step"], s["history"], s.get("best", -1.0)
+        if sched:
+            sched.load_state_dict(s["sched"])
         print(f"resumed from step {step}")
 
     n_params = sum(p.numel() for p in net.parameters())
     (out / "config.json").write_text(json.dumps({"args": vars(args), "cfg": asdict(cfg), "params": n_params}, indent=2))
-    print(f"{n_params} params on {device}, {len(train)} train / {len(tests)} test images -> {out}")
+    print(f"{n_params} params on {device}, {len(train)} train / {len(vals)} val / {len(tests)} test images -> {out}")
 
     t0, running = time.perf_counter(), 0.0
     while step < args.steps:
@@ -180,20 +194,34 @@ def main():
         loss = holo_loss(recon_amp(net(t.sqrt())[1], cfg), t.sqrt())
         opt.zero_grad()
         loss.backward()
+        if args.clip:
+            torch.nn.utils.clip_grad_norm_(net.parameters(), args.clip)
         opt.step()
+        if sched:
+            sched.step()
         step += 1
         running += loss.item()
         if step % args.eval_every == 0 or step == args.steps:
             metrics, I = evaluate(net, tests, cfg, device, args.bits)
             rec = {"step": step, "train_loss": running / args.eval_every, "sec": time.perf_counter() - t0, **metrics}
+            if vals:
+                rec["val_psnr"] = evaluate(net, vals, cfg, device, args.bits)[0]["psnr"]
+                if rec["val_psnr"] > best:
+                    best = rec["val_psnr"]
+                    torch.save({"net": net.state_dict(), "step": step}, out / "best.pt")
             history.append(rec)
             running = 0.0
             print(json.dumps(rec))
             torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "gen": gen.get_state(),
-                        "step": step, "history": history}, ckpt)
+                        "step": step, "history": history, "best": best,
+                        **({"sched": sched.state_dict()} if sched else {})}, ckpt)
             save_gray(out / "last_test_recon.png", I)
 
     final = {"params": n_params, "latency_ms_512": latency_ms(net, device), "device": str(device), **history[-1]}
+    if vals:  # report the test score of the checkpoint validation chose, not the last one
+        b = torch.load(out / "best.pt", map_location=device)
+        net.load_state_dict(b["net"])
+        final["best"] = {"step": b["step"], "val_psnr": best, **evaluate(net, tests, cfg, device, args.bits)[0]}
     (out / "metrics.json").write_text(json.dumps({"final": final, "history": history}, indent=2))
     print("final", json.dumps(final))
 

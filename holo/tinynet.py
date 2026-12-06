@@ -131,12 +131,18 @@ class UnrolledHoloNet(nn.Module):
     moves by about alpha_k, like Adam's first steps. scale="rms" (one size for the whole image) failed:
     pixels with small gradients barely move, almost none change level, and training shrank alpha towards 0
     (results/2026-12-06_phase4-unrolled2-w8-b2-c512).
+
+    second_order=False treats each step's direction as a constant in training (no backprop through the
+    gradient itself; the network still learns a start that is good after the steps, and alpha_k still
+    trains). Reason: with per-pixel scaling, g / |g| is almost a sign function, whose derivative is huge
+    near g = 0, so second-order training gradients are dominated by noise and the training loss *rose*
+    (results/2026-12-07_phase4-unrolled*-tuned-*).
     """
 
-    def __init__(self, cfg, width=8, bits=2, steps=2, alpha=0.1, scale="pixel"):
+    def __init__(self, cfg, width=8, bits=2, steps=2, alpha=0.1, scale="pixel", second_order=True):
         super().__init__()
         assert scale in ("pixel", "rms")
-        self.cfg, self.bits, self.scale = cfg, bits, scale
+        self.cfg, self.bits, self.scale, self.second_order = cfg, bits, scale, second_order
         self.net = TinyHoloNet(cfg, width, "cont", bits)
         self.log_alpha = nn.Parameter(torch.full((steps,), math.log(alpha)))
 
@@ -147,7 +153,7 @@ class UnrolledHoloNet(nn.Module):
                 phi = phi.detach().requires_grad_()
             for alpha in self.log_alpha.exp():
                 loss = holo_loss(recon_amp(torch.exp(1j * quantize_ste(phi, self.bits)), self.cfg), target_amp)
-                (g,) = torch.autograd.grad(loss, phi, create_graph=self.training)
+                (g,) = torch.autograd.grad(loss, phi, create_graph=self.training and self.second_order)
                 rms = g.pow(2).mean((1, 2, 3), keepdim=True).sqrt() + 1e-12
                 phi = phi - alpha * (g / (g.abs() + 1e-3 * rms) if self.scale == "pixel" else g / rms)
         phase = quantize_ste(phi, self.bits) if self.training else quantize(phi.detach(), self.bits)
