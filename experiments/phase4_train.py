@@ -117,6 +117,8 @@ def main():
     ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel", "unrolled"])
     ap.add_argument("--unroll", type=int, default=2, help="unrolled head: built-in gradient steps")
     ap.add_argument("--step-scale", default="pixel", choices=["pixel", "rms"], help="unrolled head: step normalisation")
+    ap.add_argument("--soft", type=float, default=1e-3,
+                    help="unrolled head: step = g / (|g| + soft * rms(g)); small = sign-like, large = smooth")
     ap.add_argument("--first-order", action="store_true", help="unrolled head: don't backprop through the step directions")
     ap.add_argument("--init-ckpt", default=None, help="start the network from this ckpt.pt (e.g. a trained round net)")
     ap.add_argument("--width", type=int, default=8)
@@ -159,7 +161,7 @@ def main():
 
     if args.head == "unrolled":
         net = UnrolledHoloNet(cfg, args.width, args.bits, args.unroll, scale=args.step_scale,
-                              second_order=not args.first_order).to(device)
+                              second_order=not args.first_order, soft=args.soft).to(device)
     else:
         net = TinyHoloNet(cfg, args.width, args.head, args.bits, args.tau).to(device)
     if args.init_ckpt:

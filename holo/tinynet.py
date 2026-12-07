@@ -137,12 +137,20 @@ class UnrolledHoloNet(nn.Module):
     trains). Reason: with per-pixel scaling, g / |g| is almost a sign function, whose derivative is huge
     near g = 0, so second-order training gradients are dominated by noise and the training loss *rose*
     (results/2026-12-07_phase4-unrolled*-tuned-*).
+
+    soft sets how sign-like the per-pixel step is: g / (|g| + soft * rms(g)). At 1e-3 every pixel moves by
+    ~alpha_k, even pixels whose gradient is ~0, so those flip levels at random. At 0.3, pixels with small
+    gradients take small steps and only clearly wrong pixels move fully: +1.2 dB at 5 steps
+    (results/2026-12-07_phase4-unrolled5-soft-lr5e-6-*). Training drift (test PSNR peaking early, then
+    sliding) came mainly from the step-size learning rate: with the network frozen, alpha alone drifted at
+    alpha-lr 1e-2 (results/2026-12-07_phase4-u5diag-alphaonly). Stable recipe: soft 0.3, first-order,
+    lr 5e-6, alpha-lr 1e-3.
     """
 
-    def __init__(self, cfg, width=8, bits=2, steps=2, alpha=0.1, scale="pixel", second_order=True):
+    def __init__(self, cfg, width=8, bits=2, steps=2, alpha=0.1, scale="pixel", second_order=True, soft=1e-3):
         super().__init__()
         assert scale in ("pixel", "rms")
-        self.cfg, self.bits, self.scale, self.second_order = cfg, bits, scale, second_order
+        self.cfg, self.bits, self.scale, self.second_order, self.soft = cfg, bits, scale, second_order, soft
         self.net = TinyHoloNet(cfg, width, "cont", bits)
         self.log_alpha = nn.Parameter(torch.full((steps,), math.log(alpha)))
 
@@ -155,7 +163,7 @@ class UnrolledHoloNet(nn.Module):
                 loss = holo_loss(recon_amp(torch.exp(1j * quantize_ste(phi, self.bits)), self.cfg), target_amp)
                 (g,) = torch.autograd.grad(loss, phi, create_graph=self.training and self.second_order)
                 rms = g.pow(2).mean((1, 2, 3), keepdim=True).sqrt() + 1e-12
-                phi = phi - alpha * (g / (g.abs() + 1e-3 * rms) if self.scale == "pixel" else g / rms)
+                phi = phi - alpha * (g / (g.abs() + self.soft * rms) if self.scale == "pixel" else g / rms)
         phase = quantize_ste(phi, self.bits) if self.training else quantize(phi.detach(), self.bits)
         return phase, torch.exp(1j * phase)
 
