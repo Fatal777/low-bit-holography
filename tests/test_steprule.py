@@ -52,3 +52,15 @@ def test_real_field_has_depth_mirrored_twin():
     v = torch.exp(1j * torch.rand(1, 1, 64, 64) * 6.28)  # a general phase field has no such symmetry
     assert not torch.allclose(propagate_asm(v, cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs(),
                               propagate_asm(v, -cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs(), atol=1e-2)
+
+
+def test_anneal_one_bit_beats_flat_start():
+    """The chord relaxation (u = tanh(x / tau) at 1 bit) ends on the binary grid and lowers the loss."""
+    torch.manual_seed(0)
+    cfg = replace(Config(), bits=1)
+    a = torch.rand(1, 1, 64, 64).sqrt()
+    init = (torch.rand_like(a) * 2 - 1) * 0.3
+    loss = lambda ph: holo_loss(recon_amp(torch.exp(1j * ph), cfg), a).item()  # noqa: E731
+    out = optimise(a, cfg, init, 50, "anneal", lr=0.05, tau_end=0.03)
+    assert torch.exp(1j * out).imag.abs().max() < 1e-5
+    assert loss(out) < 0.8 * loss(optimise(a, cfg, init, 0, "flip"))

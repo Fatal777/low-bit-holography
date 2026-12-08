@@ -11,12 +11,20 @@ phase optimisation in general? Here there is no network, only K gradient steps f
                 jumping to a neighbouring level, dL ~ Re(conj(dL/du) * (u_new - u)) (first order in the field u,
                 along the actual jump), and makes the best fraction p_k of the jumps that lower the loss
                 (p_k = p0 * cosine decay).
+  anneal      - relax each pixel to a softmax-weighted mix of the levels and anneal the temperature (see anneal()).
+                The relaxed field moves along chords between levels. At 1 bit: u = tanh(x / tau).
+  gumbel      - prior-art variant of anneal: straight-through Gumbel-softmax (Choi et al. 2022), own implementation.
 
 Why "flip" exists: the straight-through gradient is the loss slope for a *small* phase change, which moves
 u = exp(i*phi) along the tangent i*u. The SLM can only jump to the next level. At 1 bit the jump is u -> -u,
 exactly perpendicular to the tangent, so the gradient says nothing about which pixels to flip and every
 gradient rule stays where it started (results/2026-12-08_phase4-steprule-b1*). At 2 bits the jump is 45 deg
 off the tangent; at 4 bits about 11 deg, so gradients become reliable as the bit depth grows.
+
+Results (20 test crops): anneal is the best rule at 1 and 2 bits and ties at 4 bits, as the geometry predicts.
+1 bit, 500 steps: anneal 20.8 dB, gumbel 20.8, flip 15.9, every tangent rule 8.6-11.8. 2 bits, from the net
+start: anneal 23.2 / 24.4 / 24.9 dB at 20 / 100 / 500 steps (wins 20/20 images vs soft and adam-cos), gumbel
+17.1 / 20.4 / 22.8 (its noise scrambles a good start). At 5 steps from the net start, soft is still best.
 
 Every rule uses the same straight-through quantised loss. Hyperparameters (lr, a0, soft) are chosen per K on
 5 validation images (held-out training images), then the chosen setting is scored on the 20 test images.
@@ -42,15 +50,24 @@ from holo.tinynet import TinyHoloNet, holo_loss, recon_amp
 from phase4_train import centre_crop, load_images, perceived, pick_device
 
 
+def perceived_amp(field, cfg):
+    """Image-plane amplitude. field (B, F, H, W) with F > 1 = F time-multiplexed SLM frames: the eye averages
+    their intensities, so the perceived amplitude is sqrt(mean_f |P_z u_f|^2)."""
+    if field.shape[1] == 1:
+        return recon_amp(field, cfg)
+    return (recon_amp(field, cfg).pow(2).mean(1, keepdim=True) + 1e-12).sqrt()
+
+
 def flip(a, cfg, init, K, frac):
-    """K discrete steps that jump the most useful fraction of pixels to a neighbouring level (see docstring)."""
+    """K discrete steps that jump the most useful fraction of pixels to a neighbouring level (see docstring).
+    init (B, F, H, W): F > 1 optimises F time-multiplexed frames jointly (the fraction is over all frames)."""
     L = 2**cfg.bits
     step = 2 * math.pi / L
     ph = quantize(init, cfg.bits)
     for k in range(K):
         p = frac * 0.5 * (1 + math.cos(math.pi * k / K))
         u = torch.exp(1j * ph).requires_grad_()
-        (g,) = torch.autograd.grad(holo_loss(recon_amp(u, cfg), a), u)
+        (g,) = torch.autograd.grad(holo_loss(perceived_amp(u, cfg), a), u)
         with torch.no_grad():  # predicted loss change of each jump; keep the better of the two neighbours
             d = [((g.conj() * (torch.exp(1j * (ph + s * step)) - u)).real, s) for s in ((1,) if L == 2 else (1, -1))]
             best = torch.stack([x for x, _ in d]).min(0)
@@ -62,10 +79,43 @@ def flip(a, cfg, init, K, frac):
     return ph
 
 
-def optimise(a, cfg, init, K, rule, lr=0.1, soft=0.3, frac=0.1):
+def anneal(a, cfg, init, K, lr, tau_end, gumbel=False):
+    """Relax each pixel to a weighted mix of the SLM levels, field = sum_k w_k exp(i*level_k) with
+    w = softmax(logits / tau), and anneal tau from 1 to tau_end over K Adam steps; then take the top level.
+
+    The relaxed field moves *inside* the polygon spanned by the levels, i.e. along the chords between them,
+    not along the tangent of the unit circle. At 1 bit this is u = tanh(x / tau), a real amplitude in
+    [-1, 1] that is pushed to +-1 as tau falls. Logits start at cos(level_k - init), so the start favours
+    the level nearest the init phase.
+
+    gumbel=True is the prior-art variant (straight-through Gumbel-softmax with annealed temperature, as used
+    in Time-multiplexed Neural Holography, Choi et al. 2022; our own implementation): Gumbel noise is added to
+    the logits, the forward pass uses the hard top level, the backward pass the soft mix."""
+    levels = torch.arange(-(2**cfg.bits) // 2, 2**cfg.bits // 2, device=init.device) * (2 * math.pi / 2**cfg.bits)
+    lv = levels.view(1, -1, 1, 1, 1)  # (1, L, 1, 1, 1) against logits (B, L, F, H, W)
+    logits = torch.cos(lv - init.unsqueeze(1)).requires_grad_()
+    opt = torch.optim.Adam([logits], lr=lr)
+    for k in range(K):
+        tau = tau_end ** (k / max(1, K - 1))
+        z = logits - torch.empty_like(logits).exponential_().log() if gumbel else logits
+        w = (z / tau).softmax(1)
+        if gumbel:
+            hard = torch.nn.functional.one_hot(w.argmax(1), w.shape[1]).movedim(-1, 1).to(w.dtype)
+            w = hard - w.detach() + w
+        field = (w * torch.exp(1j * lv)).sum(1)
+        loss = holo_loss(perceived_amp(field, cfg), a)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    return levels[logits.detach().argmax(1)]
+
+
+def optimise(a, cfg, init, K, rule, lr=0.1, soft=0.3, frac=0.1, tau_end=0.03):
     """K quantisation-aware steps on target amplitude a (B,1,H,W). Returns the quantised phase."""
     if rule == "flip":
         return flip(a, cfg, init, K, frac)
+    if rule in ("anneal", "gumbel"):
+        return anneal(a, cfg, init, K, lr, tau_end, gumbel=rule == "gumbel")
     phi = init.detach().clone().requires_grad_()
     if rule.startswith("adam"):
         opt = torch.optim.Adam([phi], lr=lr)
@@ -96,6 +146,8 @@ GRID = {
     "adam-cos": [dict(lr=lr) for lr in (0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)],
     "soft": [dict(lr=a, soft=s) for a, s in itertools.product((0.05, 0.1, 0.2, 0.4, 0.8, 1.6), (1e-3, 0.1, 0.3, 1.0, 3.0, 10.0))],
     "flip": [dict(frac=f) for f in (0.01, 0.03, 0.1, 0.2, 0.3, 0.5, 0.8)],
+    "gumbel": [dict(lr=lr, tau_end=t) for lr, t in itertools.product((0.05, 0.1, 0.2, 0.4, 0.8), (1.0, 0.3, 0.1, 0.03))],
+    "anneal": [dict(lr=lr, tau_end=t) for lr, t in itertools.product((0.05, 0.1, 0.2, 0.4, 0.8), (0.1, 0.03, 0.01))],
 }
 
 
