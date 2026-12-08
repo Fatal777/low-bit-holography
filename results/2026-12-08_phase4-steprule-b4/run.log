@@ -1,0 +1,32 @@
+random K=  5 adam     best {'lr': 0.4} val 19.58 test 17.48
+random K=  5 adam-cos best {'lr': 0.4} val 18.93 test 16.89
+random K=  5 soft     best {'lr': 1.6, 'soft': 1.0} val 21.68 test 19.52
+random K= 20 adam     best {'lr': 0.4} val 23.87 test 21.73
+random K= 20 adam-cos best {'lr': 0.4} val 24.24 test 21.94
+random K= 20 soft     best {'lr': 1.6, 'soft': 3.0} val 25.52 test 23.12
+random K=100 adam     best {'lr': 0.2} val 26.71 test 24.56
+random K=100 adam-cos best {'lr': 0.4} val 26.90 test 24.74
+random K=100 soft     best {'lr': 1.6, 'soft': 10.0} val 26.59 test 24.40
+random K=500 adam     best {'lr': 0.1} val 27.12 test 25.02
+random K=500 adam-cos best {'lr': 0.4} val 27.49 test 25.37
+random K=500 soft     best {'lr': 0.8, 'soft': 10.0} val 26.93 test 24.79
+net    K=  5 adam     best {'lr': 0.02} val 24.86 test 22.26
+net    K=  5 adam-cos best {'lr': 0.05} val 24.96 test 22.44
+net    K=  5 soft     best {'lr': 0.8, 'soft': 10.0} val 25.86 test 23.40
+net    K= 20 adam     best {'lr': 0.05} val 25.81 test 23.45
+net    K= 20 adam-cos best {'lr': 0.1} val 26.03 test 23.65
+net    K= 20 soft     best {'lr': 0.8, 'soft': 3.0} val 26.37 test 24.06
+net    K=100 adam     best {'lr': 0.2} val 26.83 test 24.71
+net    K=100 adam-cos best {'lr': 0.4} val 27.04 test 24.91
+net    K=100 soft     best {'lr': 1.6, 'soft': 10.0} val 26.78 test 24.63
+net    K=500 adam     best {'lr': 0.05} val 27.25 test 25.13
+net    K=500 adam-cos best {'lr': 0.4} val 27.60 test 25.50
+net    K=500 soft     best {'lr': 0.8, 'soft': 10.0} val 27.07 test 24.95
+| start | rule | K=5 | K=20 | K=100 | K=500 |
+|---|---|---|---|---|---|
+| random | adam | 17.48 | 21.73 | 24.56 | 25.02 |
+| random | adam-cos | 16.89 | 21.94 | 24.74 | 25.37 |
+| random | soft | 19.52 | 23.12 | 24.40 | 24.79 |
+| net | adam | 22.26 | 23.45 | 24.71 | 25.13 |
+| net | adam-cos | 22.44 | 23.65 | 24.91 | 25.50 |
+| net | soft | 23.40 | 24.06 | 24.63 | 24.95 |

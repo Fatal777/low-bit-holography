@@ -1,0 +1,17 @@
+random K=  5 adam     best {'lr': 0.01} val 13.86 test 11.78
+random K=  5 adam-cos best {'lr': 0.02} val 13.86 test 11.78
+random K=  5 soft     best {'lr': 0.05, 'soft': 0.001} val 13.86 test 11.78
+random K= 20 adam     best {'lr': 0.01} val 13.86 test 11.78
+random K= 20 adam-cos best {'lr': 0.02} val 13.86 test 11.78
+random K= 20 soft     best {'lr': 0.05, 'soft': 0.001} val 13.86 test 11.78
+random K=100 adam     best {'lr': 0.01} val 13.86 test 11.78
+random K=100 adam-cos best {'lr': 0.02} val 13.86 test 11.78
+random K=100 soft     best {'lr': 0.05, 'soft': 10.0} val 13.86 test 11.78
+random K=500 adam     best {'lr': 0.01} val 10.47 test 8.58
+random K=500 adam-cos best {'lr': 0.02} val 10.43 test 8.58
+random K=500 soft     best {'lr': 0.05, 'soft': 10.0} val 12.42 test 10.58
+| start | rule | K=5 | K=20 | K=100 | K=500 |
+|---|---|---|---|---|---|
+| random | adam | 11.78 | 11.78 | 11.78 | 8.58 |
+| random | adam-cos | 11.78 | 11.78 | 11.78 | 8.58 |
+| random | soft | 11.78 | 11.78 | 11.78 | 10.58 |
