@@ -54,9 +54,9 @@ def optimise(a, cfg, init, K, rule, lr=0.1, soft=0.3):
 
 
 def score(phase, imgs, cfg):
-    """Mean PSNR over the batch (per-image brightness fit, like every other Phase 4 number)."""
+    """Per-image PSNR (per-image brightness fit, like every other Phase 4 number)."""
     amps = recon_amp(torch.exp(1j * phase), cfg)
-    return float(np.mean([psnr(perceived(amps[i : i + 1], t), t).item() for i, t in enumerate(imgs.split(1))]))
+    return [psnr(perceived(amps[i : i + 1], t), t).item() for i, t in enumerate(imgs.split(1))]
 
 
 GRID = {
@@ -77,9 +77,14 @@ def main():
     ap.add_argument("--net-ckpt", default=None, help="round-head network for the net start (default: per bit depth)")
     ap.add_argument("--data", default="~/datasets/DIV2K/DIV2K_valid_HR")
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--set", nargs="*", default=[], help="Config overrides, e.g. distance_m=0.05")
+    ap.add_argument("--tag", default="", help="suffix for the results folder")
     args = ap.parse_args()
     cfg, device = replace(Config(), bits=args.bits), pick_device(args.device)
-    out = Path(f"results/{date.today()}_phase4-steprule-b{args.bits}")
+    for kv in args.set:
+        k, v = kv.split("=")
+        cfg = replace(cfg, **{k: type(getattr(cfg, k))(v)})
+    out = Path(f"results/{date.today()}_phase4-steprule-b{args.bits}{args.tag}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps({"args": vars(args), "cfg": asdict(cfg), "grid": GRID}, indent=2))
 
@@ -111,10 +116,11 @@ def main():
 
     results = {}
     for s, K, rule in itertools.product(args.starts, args.steps, args.rules):
-        val = [(run("val", s, K, rule, hp), hp) for hp in GRID[rule]]
+        val = [(float(np.mean(run("val", s, K, rule, hp))), hp) for hp in GRID[rule]]
         best_val, hp = max(val, key=lambda v: v[0])
-        test = run("test", s, K, rule, hp)
-        results[f"{s}|{K}|{rule}"] = {"hp": hp, "val": best_val, "test": test, "val_all": val}
+        per_image = run("test", s, K, rule, hp)
+        test = float(np.mean(per_image))
+        results[f"{s}|{K}|{rule}"] = {"hp": hp, "val": best_val, "test": test, "test_per_image": per_image, "val_all": val}
         print(f"{s:6s} K={K:3d} {rule:8s} best {hp} val {best_val:.2f} test {test:.2f}", flush=True)
         (out / "metrics.json").write_text(json.dumps(results, indent=2))
 

@@ -1,0 +1,26 @@
+random K=  5 adam     best {'lr': 0.4} val 15.12 test 13.41
+random K=  5 adam-cos best {'lr': 0.8} val 15.83 test 14.22
+random K=  5 soft     best {'lr': 1.6, 'soft': 1.0} val 18.19 test 16.23
+random K= 20 adam     best {'lr': 0.4} val 17.14 test 15.35
+random K= 20 adam-cos best {'lr': 0.4} val 18.26 test 16.54
+random K= 20 soft     best {'lr': 0.8, 'soft': 0.1} val 22.87 test 20.86
+random K=100 adam     best {'lr': 0.05} val 22.76 test 20.77
+random K=100 adam-cos best {'lr': 0.2} val 23.86 test 21.93
+random K=100 soft     best {'lr': 0.2, 'soft': 0.001} val 24.84 test 22.67
+net    K=  5 adam     best {'lr': 0.05} val 17.62 test 15.88
+net    K=  5 adam-cos best {'lr': 0.1} val 17.64 test 15.86
+net    K=  5 soft     best {'lr': 0.8, 'soft': 3.0} val 20.94 test 19.18
+net    K= 20 adam     best {'lr': 0.1} val 19.35 test 17.57
+net    K= 20 adam-cos best {'lr': 0.2} val 19.81 test 17.99
+net    K= 20 soft     best {'lr': 0.8, 'soft': 3.0} val 24.43 test 22.26
+net    K=100 adam     best {'lr': 0.05} val 23.85 test 21.75
+net    K=100 adam-cos best {'lr': 0.1} val 24.92 test 22.73
+net    K=100 soft     best {'lr': 0.8, 'soft': 10.0} val 25.28 test 23.10
+| start | rule | K=5 | K=20 | K=100 |
+|---|---|---|---|---|
+| random | adam | 13.41 | 15.35 | 20.77 |
+| random | adam-cos | 14.22 | 16.54 | 21.93 |
+| random | soft | 16.23 | 20.86 | 22.67 |
+| net | adam | 15.88 | 17.57 | 21.75 |
+| net | adam-cos | 15.86 | 17.99 | 22.73 |
+| net | soft | 19.18 | 22.26 | 23.10 |
