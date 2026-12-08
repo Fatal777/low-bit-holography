@@ -1,0 +1,45 @@
+{
+  "args": {
+    "head": "mix",
+    "unroll": 2,
+    "step_scale": "pixel",
+    "soft": 0.001,
+    "first_order": false,
+    "init_ckpt": null,
+    "width": 8,
+    "bits": 1,
+    "tau": 1.0,
+    "tau_end": 0.03,
+    "noise_anneal": 0.5,
+    "crop": 512,
+    "batch": 4,
+    "steps": 10000,
+    "lr": 0.001,
+    "alpha_lr": null,
+    "schedule": "const",
+    "clip": 0.0,
+    "n_val": 0,
+    "eval_every": 1000,
+    "n_test": 20,
+    "data": "~/datasets/DIV2K/DIV2K_valid_HR",
+    "device": "auto",
+    "out": "results/2026-12-08_phase4-mix-w8-b1-c512-s10k",
+    "set": []
+  },
+  "cfg": {
+    "wavelength_m": 5.2e-07,
+    "pixel_pitch_m": 6.4e-06,
+    "distance_m": 0.2,
+    "resolution": [
+      512,
+      512
+    ],
+    "seed": 0,
+    "iters": 500,
+    "lr": 0.1,
+    "init_phase_range": 0.1,
+    "bits": 0,
+    "frames": 1
+  },
+  "params": 29699
+}

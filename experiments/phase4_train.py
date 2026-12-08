@@ -114,7 +114,7 @@ def latency_ms(net, device, n=512, runs=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel", "unrolled"])
+    ap.add_argument("--head", default="ste", choices=["ste", "round", "gumbel", "mix", "unrolled"])
     ap.add_argument("--unroll", type=int, default=2, help="unrolled head: built-in gradient steps")
     ap.add_argument("--step-scale", default="pixel", choices=["pixel", "rms"], help="unrolled head: step normalisation")
     ap.add_argument("--soft", type=float, default=1e-3,
@@ -124,6 +124,7 @@ def main():
     ap.add_argument("--width", type=int, default=8)
     ap.add_argument("--bits", type=int, default=4)
     ap.add_argument("--tau", type=float, default=1.0)
+    ap.add_argument("--tau-end", type=float, default=0.03, help="mix head: tau is annealed from --tau to this")
     ap.add_argument("--noise-anneal", type=float, default=0.5,
                     help="gumbel: noise scale goes 1 -> 0 linearly over this fraction of --steps (0 = no noise)")
     ap.add_argument("--crop", type=int, default=256)
@@ -191,6 +192,8 @@ def main():
     t0, running = time.perf_counter(), 0.0
     while step < args.steps:
         t = random_batch(train, args.batch, args.crop, gen).to(device)
+        if args.head == "mix":
+            net.tau = args.tau * (args.tau_end / args.tau) ** (step / args.steps)
         if args.head == "gumbel":
             net.noise_scale = max(0.0, 1 - step / (args.noise_anneal * args.steps)) if args.noise_anneal else 0.0
         loss = holo_loss(recon_amp(net(t.sqrt())[1], cfg), t.sqrt())

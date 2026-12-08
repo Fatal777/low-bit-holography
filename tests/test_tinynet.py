@@ -18,7 +18,7 @@ def _target():
     return torch.rand(2, 1, 64, 64).sqrt()
 
 
-@pytest.mark.parametrize("head", ["ste", "round", "gumbel"])
+@pytest.mark.parametrize("head", ["ste", "round", "gumbel", "mix"])
 def test_eval_output_on_4bit_grid(head):
     net = TinyHoloNet(CFG, width=4, head=head).eval()
     with torch.no_grad():
@@ -37,7 +37,7 @@ def test_train_output_on_4bit_grid(head):
     assert torch.allclose(field.detach().abs(), torch.ones_like(phase), atol=1e-5)
 
 
-@pytest.mark.parametrize("head", ["ste", "round", "gumbel"])
+@pytest.mark.parametrize("head", ["ste", "round", "gumbel", "mix"])
 def test_gradients_reach_all_weights(head):
     net = TinyHoloNet(CFG, width=4, head=head).train()
     t = _target()

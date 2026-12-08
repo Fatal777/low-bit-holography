@@ -26,6 +26,9 @@ Both heads start from the same prior, the phase of u, and the CNN learns a corre
             estimator (pretend rounding is the identity), as in holo/slm.py.
   "round" : same as "ste" but trained with *continuous* phase and rounded only at test time.
             This is the usual practice and the key baseline: it never sees the quantiser in training.
+  "mix"   : same scores as "gumbel", but training uses the plain softmax mix of the level fields with a temperature
+            annealed towards 0 (no noise, no hard pick); test time takes the top level. See
+            experiments/phase4_steprule.anneal: this relaxation beats straight-through rules at 1-2 bits.
   "gumbel": 16 scores (logits) per pixel, one per allowed level; the pixel shows the level with the
             highest score. logits_k = kappa * cos(level_k - angle(u)) + CNN_k, so at init the winner is
             the level nearest angle(u). Training uses straight-through Gumbel-softmax (Choi et al. 2022):
@@ -62,10 +65,10 @@ class TinyHoloNet(nn.Module):
 
     def __init__(self, cfg, width=8, head="ste", bits=4, tau=1.0):
         super().__init__()
-        assert head in ("ste", "round", "gumbel", "cont")  # "cont": never rounded (input to UnrolledHoloNet)
+        assert head in ("ste", "round", "gumbel", "mix", "cont")  # "cont": never rounded (input to UnrolledHoloNet)
         self.cfg, self.head, self.bits, self.tau = cfg, head, bits, tau
         c, L = width, 2**bits
-        out_ch = L if head == "gumbel" else 1
+        out_ch = L if head in ("gumbel", "mix") else 1
         self.e1, self.e2, self.e3 = _block(2, c), _block(c, 2 * c, 2), _block(2 * c, 4 * c, 2)
         self.d2, self.d1 = _block(6 * c, 2 * c), _block(3 * c, c)
         self.out = nn.Conv2d(c, out_ch, 1)
@@ -90,9 +93,14 @@ class TinyHoloNet(nn.Module):
         d1 = self.d1(torch.cat([F.interpolate(d2, scale_factor=2), e1], 1))
         out, prior = self.out(d1), u.angle()
 
-        if self.head == "gumbel":
+        if self.head in ("gumbel", "mix"):
             logits = self.kappa * torch.cos(self.levels[:, None, None] - prior) + out  # (B, L, H, W)
-            if self.training:
+            if self.training and self.head == "mix":
+                # Deterministic chord relaxation: the field is the softmax-weighted mix of the level fields, which
+                # lies inside the polygon of levels (on chords, not the unit circle). The trainer anneals tau
+                # towards 0, so by the end of training the mix is almost one level per pixel, as at test time.
+                y = (logits / self.tau).softmax(1)
+            elif self.training:
                 # Straight-through Gumbel-softmax with scaled noise (F.gumbel_softmax has no noise scale).
                 # tau only shapes the backward pass; the hard forward pick depends on the noise alone.
                 g = -torch.empty_like(logits).exponential_().log()  # standard Gumbel samples
