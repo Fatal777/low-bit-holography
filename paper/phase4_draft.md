@@ -108,12 +108,11 @@ $d = 2\pi/2^N$ apart. The only moves available to pixel $j$ are jumps to $\varph
 the slope for an *infinitesimal* phase change, which moves $u_j$ along the tangent $i u_j$. The predicted change
 for a jump is
 
-$$\Delta\mathcal{L}_\text{tan} = \frac{\partial\mathcal{L}}{\partial\varphi_j}\,(\pm d).$$
+$$\Delta\mathcal{L}_\text{tan} = \frac{\partial\mathcal{L}}{\partial\varphi_j} (\pm d).$$
 
 **Chord prediction.** Linearising in the *field* instead, along the straight line to the level actually reached:
 
-$$\Delta\mathcal{L}_\text{chord} = \operatorname{Re}\!\Big[\Big(\frac{\partial\mathcal{L}}{\partial u_j}\Big)^{\!*}
-\big(u_j e^{\pm i d} - u_j\big)\Big].$$
+$$\Delta\mathcal{L}_\text{chord} = \mathrm{Re}\Big[\Big(\frac{\partial\mathcal{L}}{\partial u_j}\Big)^{*} \big(u_j e^{\pm i d} - u_j\big)\Big].$$
 
 The chord $u_j(e^{\pm id} - 1)$ makes an angle of $d/2 = \pi/2^N$ with the tangent (Figure 1). At 1 bit the only
 jump is $u \to -u$, *perpendicular* to the tangent. In plain words: the STE gradient measures how the loss changes
@@ -161,14 +160,14 @@ the pixels (`experiments/phase4_steprule.py`).
 - **Adam-STE** (`adam`, `adam-cos`). The phase is a continuous parameter. The forward pass rounds it (STE), and
   Adam updates it with a constant or cosine-decayed learning rate. This is the standard quantisation-aware SGD.
 - **Soft step** (`soft`). STE gradient with a smooth per-pixel normalisation,
-  $\varphi \leftarrow \varphi - a_k\, g/(|g| + c\cdot\mathrm{rms}(g))$, with cosine-decayed $a_k$. It came out of our
+  $\varphi \leftarrow \varphi - a_k  g/(|g| + c\cdot\mathrm{rms}(g))$, with cosine-decayed $a_k$. It came out of our
   earlier unrolled-network experiments, where it beat Adam steps. It is still a tangent rule.
 - **Flip** (`flip`, chord, discrete). Each step computes $\Delta\mathcal{L}_\text{chord}$ for both neighbours of
   every pixel. It then makes the best fraction $p_k$ of the predicted-improving jumps, with $p_k$ cosine-decayed.
   This is a parallel, first-order DBS [Seldowitz 1987].
 - **Anneal** (`anneal`, chord, relaxation). Each pixel holds logits $x_{jk}$ over the $2^N$ levels $\theta_k$,
   initialised to $\cos(\theta_k - \varphi^0_j)$. The relaxed field is
-  $u_j = \sum_k \mathrm{softmax}_k(x_j/\tau)\,e^{i\theta_k}$. Adam updates the logits while $\tau$ decays
+  $u_j = \sum_k \mathrm{softmax}_k(x_j/\tau) e^{i\theta_k}$. Adam updates the logits while $\tau$ decays
   geometrically from 1 to $\tau_\text{end}$ over $K$ steps. The output is the argmax level. The output is
   therefore a true $N$-bit hologram, and we verify that its field values are exactly the levels.
 - **Gumbel** (`gumbel`). The same logits, with a straight-through Gumbel-softmax: the forward pass uses a hard
@@ -177,7 +176,7 @@ the pixels (`experiments/phase4_steprule.py`).
 
 **Protocol.** Target images are 20 held-out DIV2K validation images, centre-cropped to 512×512 and converted to
 grey. Simulation: green 520 nm, 6.4 µm pitch, $z = 20$ cm unless stated otherwise. For each rule and step budget
-$K \in \{5, 20, 100, 500\}$, hyperparameters (learning rate, $\tau_\text{end}$, $p_0$, $c$) are chosen by mean
+$K \in \lbrace 5, 20, 100, 500 \rbrace$, hyperparameters (learning rate, $\tau_\text{end}$, $p_0$, $c$) are chosen by mean
 PSNR on 5 separate validation images and then scored once on the 20 test images. *Random start* means a uniform
 phase in $\pm 0.1\pi$, which is nearly flat and is the best start for continuous SGD in our setup. *Net start*
 means the output of a trained 30k-parameter network (Section 5.4, "round" head). Grid sizes: Adam 9 and 7
@@ -290,7 +289,7 @@ a fast start for a few refinement steps (Table 3, "net").
 
 ### 5.5 Side results on binary holograms
 
-**The twin image does not cap a single binary frame at 17.5 dB.** A 1-bit field $u \in \{\pm 1\}$ is real.
+**The twin image does not cap a single binary frame at 17.5 dB.** A 1-bit field $u \in \lbrace \pm 1 \rbrace$ is real.
 Propagating a real field forward gives the complex conjugate of propagating it backward, so
 $|P_z u| = |P_{-z} u|$. Every real hologram therefore also forms a depth-mirrored "twin" image, and that twin
 appears as out-of-focus background in the target plane. We first took the best *unconstrained* real field as a
