@@ -1,6 +1,6 @@
 # holo: computer-generated holography for AR glasses (simulation)
 
-**Paper (preprint):** [Chords, Not Tangents: Why Straight-Through Gradients Fail for 1–2-Bit Phase Holograms, and a Simple Fix](PAPER.md)
+**Paper (draft):** [Tangents or Chords? Why Straight-Through Gradients Fail for Low-Bit Phase Holograms](paper/phase4_draft.md)
 
 A learning and research project: rebuild the classic CGH algorithms (GS, DPAC, SGD) on top of a tested
 angular-spectrum propagator, then do one small original piece of work. See `CLAUDE.md` for the full brief.
@@ -46,7 +46,7 @@ from `config.json` + seed). `comparison.png`, `table.md`, `metrics.json` and `co
   SGD is best everywhere. At 20 cm DPAC beats GS, because the band limit acts as the low-pass filter DPAC needs;
   at 5 cm (no such filtering) the expected order SGD > GS > DPAC appears.
 - Phase 3 (bit depth, colour, multi-plane, time multiplexing): done. See `results/phase3_summary.md`.
-- Phase 4 (low-bit phase holograms: tangent vs chord, chord relaxation): first write-up in [PAPER.md](PAPER.md).
+- Phase 4 (low-bit phase holograms: tangent vs chord, chord relaxation): draft write-up in [paper/phase4_draft.md](paper/phase4_draft.md).
 
 ## License note
 
