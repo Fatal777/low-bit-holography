@@ -36,3 +36,19 @@ def test_flip_unsticks_one_bit():
     out = optimise(a, cfg, init, 20, "flip", frac=0.1)
     assert torch.exp(1j * out).imag.abs().max() < 1e-5  # binary phase: the field is real (+1 or -1)
     assert loss(out) < 0.8 * loss(optimise(a, cfg, init, 0, "flip"))
+
+
+def test_real_field_has_depth_mirrored_twin():
+    """A 1-bit (real) SLM field gives the same intensity at +z and -z: the twin image behind the 1-bit ceiling."""
+    from holo import Config
+    from holo.propagation import propagate_asm
+
+    cfg = Config()
+    torch.manual_seed(0)
+    u = torch.sign(torch.randn(1, 1, 64, 64)).to(torch.complex64)
+    fwd = propagate_asm(u, cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs()
+    bwd = propagate_asm(u, -cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs()
+    assert torch.allclose(fwd, bwd, atol=1e-4 * fwd.max())
+    v = torch.exp(1j * torch.rand(1, 1, 64, 64) * 6.28)  # a general phase field has no such symmetry
+    assert not torch.allclose(propagate_asm(v, cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs(),
+                              propagate_asm(v, -cfg.distance_m, cfg.wavelength_m, cfg.pixel_pitch_m).abs(), atol=1e-2)

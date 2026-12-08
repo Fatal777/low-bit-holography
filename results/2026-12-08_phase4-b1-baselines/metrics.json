@@ -2,6 +2,7 @@
   "continuous SGD (no quantisation ceiling)": 25.594146060943604,
   "SGD then round to 1 bit": 11.011611652374267,
   "DPAC round to 1 bit": 9.816652178764343,
+  "real-field ceiling (any real amplitude, 1000 Adam steps)": 17.543065738677978,
   "SGD-round + 20 flips (frac 0.5)": 13.684920835494996,
   "SGD-round + 100 flips (frac 0.5)": 14.853366565704345
 }
