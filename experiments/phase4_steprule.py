@@ -7,6 +7,16 @@ phase optimisation in general? Here there is no network, only K gradient steps f
   adam        - Adam, constant lr (the classic SGD-STE baseline; lr 0.1 is the default elsewhere)
   adam-cos    - Adam with cosine-decayed lr (so both rules get a decaying schedule)
   soft        - phi <- phi - a_k * g / (|g| + soft * rms(g)), a_k = a0 * cosine decay over the K steps
+  flip        - discrete: no continuous phase at all. Each step predicts, for every pixel, the loss change of
+                jumping to a neighbouring level, dL ~ Re(conj(dL/du) * (u_new - u)) (first order in the field u,
+                along the actual jump), and makes the best fraction p_k of the jumps that lower the loss
+                (p_k = p0 * cosine decay).
+
+Why "flip" exists: the straight-through gradient is the loss slope for a *small* phase change, which moves
+u = exp(i*phi) along the tangent i*u. The SLM can only jump to the next level. At 1 bit the jump is u -> -u,
+exactly perpendicular to the tangent, so the gradient says nothing about which pixels to flip and every
+gradient rule stays where it started (results/2026-12-08_phase4-steprule-b1*). At 2 bits the jump is 45 deg
+off the tangent; at 4 bits about 11 deg, so gradients become reliable as the bit depth grows.
 
 Every rule uses the same straight-through quantised loss. Hyperparameters (lr, a0, soft) are chosen per K on
 5 validation images (held-out training images), then the chosen setting is scored on the 20 test images.
@@ -32,8 +42,30 @@ from holo.tinynet import TinyHoloNet, holo_loss, recon_amp
 from phase4_train import centre_crop, load_images, perceived, pick_device
 
 
-def optimise(a, cfg, init, K, rule, lr=0.1, soft=0.3):
+def flip(a, cfg, init, K, frac):
+    """K discrete steps that jump the most useful fraction of pixels to a neighbouring level (see docstring)."""
+    L = 2**cfg.bits
+    step = 2 * math.pi / L
+    ph = quantize(init, cfg.bits)
+    for k in range(K):
+        p = frac * 0.5 * (1 + math.cos(math.pi * k / K))
+        u = torch.exp(1j * ph).requires_grad_()
+        (g,) = torch.autograd.grad(holo_loss(recon_amp(u, cfg), a), u)
+        with torch.no_grad():  # predicted loss change of each jump; keep the better of the two neighbours
+            d = [((g.conj() * (torch.exp(1j * (ph + s * step)) - u)).real, s) for s in ((1,) if L == 2 else (1, -1))]
+            best = torch.stack([x for x, _ in d]).min(0)
+            sign = torch.tensor([s for _, s in d], device=ph.device, dtype=ph.dtype)[best.indices]
+            n = max(1, int(p * best.values[0].numel()))
+            # sort, not kthvalue: kthvalue leaks ~24 MB per call on MPS (torch 2.12)
+            thr = best.values.flatten(1).sort(1).values[:, n - 1].view(-1, 1, 1, 1)
+            ph = quantize(ph + ((best.values <= thr) & (best.values < 0)) * sign * step, cfg.bits)
+    return ph
+
+
+def optimise(a, cfg, init, K, rule, lr=0.1, soft=0.3, frac=0.1):
     """K quantisation-aware steps on target amplitude a (B,1,H,W). Returns the quantised phase."""
+    if rule == "flip":
+        return flip(a, cfg, init, K, frac)
     phi = init.detach().clone().requires_grad_()
     if rule.startswith("adam"):
         opt = torch.optim.Adam([phi], lr=lr)
@@ -63,6 +95,7 @@ GRID = {
     "adam": [dict(lr=lr) for lr in (0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)],
     "adam-cos": [dict(lr=lr) for lr in (0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6)],
     "soft": [dict(lr=a, soft=s) for a, s in itertools.product((0.05, 0.1, 0.2, 0.4, 0.8, 1.6), (1e-3, 0.1, 0.3, 1.0, 3.0, 10.0))],
+    "flip": [dict(frac=f) for f in (0.01, 0.03, 0.1, 0.2, 0.3, 0.5, 0.8)],
 }
 
 
@@ -70,7 +103,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, nargs="+", default=[5, 20, 100, 500])
     ap.add_argument("--starts", nargs="+", default=["random", "net"])
-    ap.add_argument("--rules", nargs="+", default=list(GRID))
+    ap.add_argument("--rules", nargs="+", default=["adam", "adam-cos", "soft"])
     ap.add_argument("--bits", type=int, default=2)
     ap.add_argument("--n-test", type=int, default=20)
     ap.add_argument("--n-val", type=int, default=5)

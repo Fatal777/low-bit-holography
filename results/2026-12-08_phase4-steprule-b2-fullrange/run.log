@@ -1,0 +1,17 @@
+random K=  5 flip     best {'frac': 0.3} val 15.08 test 13.42
+random K=  5 soft     best {'lr': 1.6, 'soft': 1.0} val 15.59 test 13.90
+random K=  5 adam-cos best {'lr': 0.4} val 13.81 test 12.13
+random K= 20 flip     best {'frac': 0.3} val 16.10 test 14.49
+random K= 20 soft     best {'lr': 1.6, 'soft': 3.0} val 17.52 test 15.88
+random K= 20 adam-cos best {'lr': 0.4} val 15.76 test 14.06
+random K=100 flip     best {'frac': 0.5} val 16.54 test 14.79
+random K=100 soft     best {'lr': 0.8, 'soft': 0.001} val 18.46 test 16.78
+random K=100 adam-cos best {'lr': 0.8} val 18.53 test 16.91
+random K=500 flip     best {'frac': 0.5} val 16.72 test 14.90
+random K=500 soft     best {'lr': 0.8, 'soft': 0.001} val 19.00 test 17.46
+random K=500 adam-cos best {'lr': 1.6} val 20.01 test 18.41
+| start | rule | K=5 | K=20 | K=100 | K=500 |
+|---|---|---|---|---|---|
+| random | flip | 13.42 | 14.49 | 14.79 | 14.90 |
+| random | soft | 13.90 | 15.88 | 16.78 | 17.46 |
+| random | adam-cos | 12.13 | 14.06 | 16.91 | 18.41 |

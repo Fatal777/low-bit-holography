@@ -24,3 +24,15 @@ def test_smooth_rule_on_grid_and_lowers_loss():
     step = 2 * math.pi / 4
     assert torch.allclose(out / step, (out / step).round(), atol=1e-5)  # every pixel on one of the 4 levels
     assert loss(out) < 0.8 * loss(optimise(a, cfg, init, 0, "soft"))
+
+
+def test_flip_unsticks_one_bit():
+    """At 1 bit the straight-through gradient is perpendicular to the only possible jump; flips still descend."""
+    torch.manual_seed(0)
+    cfg = replace(Config(), bits=1)
+    a = torch.rand(1, 1, 64, 64).sqrt()
+    init = (torch.rand_like(a) * 2 - 1) * math.pi
+    loss = lambda ph: holo_loss(recon_amp(torch.exp(1j * ph), cfg), a).item()  # noqa: E731
+    out = optimise(a, cfg, init, 20, "flip", frac=0.1)
+    assert torch.exp(1j * out).imag.abs().max() < 1e-5  # binary phase: the field is real (+1 or -1)
+    assert loss(out) < 0.8 * loss(optimise(a, cfg, init, 0, "flip"))
