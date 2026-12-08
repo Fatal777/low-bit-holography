@@ -1,0 +1,50 @@
+{
+  "1bit-random": {
+    "chord_tangent_angle_deg": 90.0,
+    "spearman_tangent": 0.042380398000491364,
+    "spearman_chord": 0.9999868971031652,
+    "recall_tangent": 0.5300429184549357,
+    "recall_chord": 1.0,
+    "n": 900
+  },
+  "1bit-optimised": {
+    "chord_tangent_angle_deg": 90.0,
+    "spearman_tangent": 0.01232607283054259,
+    "spearman_chord": 0.9983430267609383,
+    "recall_tangent": 0.4949238578680203,
+    "recall_chord": 1.0,
+    "n": 900
+  },
+  "2bit-random": {
+    "chord_tangent_angle_deg": 45.0,
+    "spearman_tangent": 0.6813471917738246,
+    "spearman_chord": 0.9999897057581397,
+    "recall_tangent": 0.7628865979381443,
+    "recall_chord": 0.995418098510882,
+    "n": 1800
+  },
+  "2bit-optimised": {
+    "chord_tangent_angle_deg": 45.0,
+    "spearman_tangent": 0.6686735623478074,
+    "spearman_chord": 0.9983902443591289,
+    "recall_tangent": 0.7847222222222222,
+    "recall_chord": 1.0,
+    "n": 1800
+  },
+  "4bit-random": {
+    "chord_tangent_angle_deg": 11.25,
+    "spearman_tangent": 0.9828069782326064,
+    "spearman_chord": 0.9999577571886081,
+    "recall_tangent": 0.9517396184062851,
+    "recall_chord": 0.9988776655443322,
+    "n": 1800
+  },
+  "4bit-optimised": {
+    "chord_tangent_angle_deg": 11.25,
+    "spearman_tangent": 0.9777370857213229,
+    "spearman_chord": 0.9970076225332168,
+    "recall_tangent": 0.995575221238938,
+    "recall_chord": 1.0,
+    "n": 1800
+  }
+}
