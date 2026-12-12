@@ -55,6 +55,28 @@ def load_images(folder):
     return out
 
 
+def split_images(data, n_test, n_val, crop, train_data=None):
+    """(train, val, test) lists of raw images.
+
+    Legacy (train_data=None): everything comes from `data`; the last n_test images are the test set and the last
+    n_val usable images before them are validation, the rest train.
+    Clean (train_data given, e.g. DIV2K_train_HR): train and validation come only from `train_data` (validation =
+    its last n_val usable images, never trained on); test = the last n_test images of `data` (all of them if
+    n_test >= its size), so no test or validation image is ever seen in training.
+    """
+    images = load_images(data)
+    assert images, f"no images found in {data}"
+    if train_data:
+        pool = [im for im in load_images(train_data) if min(im.shape) >= crop]
+        tests = images[-n_test:]
+    else:
+        assert len(images) > n_test
+        pool = [im for im in images[:-n_test] if min(im.shape) >= crop]  # e.g. 0830 is 408 px tall
+        tests = images[-n_test:]
+    vals = pool[len(pool) - n_val :] if n_val else []
+    return pool[: len(pool) - n_val], vals, tests
+
+
 def random_batch(images, n, crop, gen):
     batch = []
     for i in torch.randint(len(images), (n,), generator=gen).tolist():
@@ -139,6 +161,8 @@ def main():
     ap.add_argument("--eval-every", type=int, default=500)
     ap.add_argument("--n-test", type=int, default=20)
     ap.add_argument("--data", default="~/datasets/DIV2K/DIV2K_valid_HR")
+    ap.add_argument("--train-data", default=None,
+                    help="separate training folder (e.g. ~/datasets/DIV2K/DIV2K_train_HR): clean split, see split_images")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--out", default=None, help="results dir (default results/<date>_phase4-<head>-w<width>-b<bits>)")
     ap.add_argument("--set", nargs="*", default=[], help="Config overrides, e.g. distance_m=0.05")
@@ -153,12 +177,9 @@ def main():
     out = Path(args.out or f"results/{date.today()}_phase4-{args.head}-w{args.width}-b{args.bits}")
     out.mkdir(parents=True, exist_ok=True)
 
-    images = load_images(args.data)
-    assert len(images) > args.n_test, f"no images found in {args.data}"
-    train = [im for im in images[: -args.n_test] if min(im.shape) >= args.crop]  # e.g. 0830 is 408 px tall
-    tests = [centre_crop(im) for im in images[-args.n_test :]]
-    vals = [centre_crop(im) for im in train[len(train) - args.n_val :]] if args.n_val else []
-    train = train[: len(train) - args.n_val]  # validation picks the checkpoint, so the test set stays untouched
+    # validation picks the checkpoint, so the test set stays untouched
+    train, vals, tests = split_images(args.data, args.n_test, args.n_val, args.crop, args.train_data)
+    vals, tests = [centre_crop(im) for im in vals], [centre_crop(im) for im in tests]
 
     if args.head == "unrolled":
         net = UnrolledHoloNet(cfg, args.width, args.bits, args.unroll, scale=args.step_scale,

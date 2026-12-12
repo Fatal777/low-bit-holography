@@ -47,7 +47,7 @@ from holo import Config, seed_everything
 from holo.metrics import psnr
 from holo.slm import quantize, quantize_ste
 from holo.tinynet import TinyHoloNet, holo_loss, recon_amp
-from phase4_train import centre_crop, load_images, perceived, pick_device
+from phase4_train import centre_crop, load_images, perceived, pick_device, split_images
 
 
 def perceived_amp(field, cfg):
@@ -161,6 +161,7 @@ def main():
     ap.add_argument("--n-val", type=int, default=5)
     ap.add_argument("--net-ckpt", default=None, help="round-head network for the net start (default: per bit depth)")
     ap.add_argument("--data", default="~/datasets/DIV2K/DIV2K_valid_HR")
+    ap.add_argument("--train-data", default=None, help="clean split: validation from this folder (see split_images)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--set", nargs="*", default=[], help="Config overrides, e.g. distance_m=0.05")
     ap.add_argument("--tag", default="", help="suffix for the results folder")
@@ -173,10 +174,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps({"args": vars(args), "cfg": asdict(cfg), "grid": GRID}, indent=2))
 
-    images = load_images(args.data)
-    train = [im for im in images[: -args.n_test] if min(im.shape) >= 512]
-    sets = {"val": torch.cat([centre_crop(im) for im in train[-args.n_val :]]).to(device),
-            "test": torch.cat([centre_crop(im) for im in images[-args.n_test :]]).to(device)}
+    _, vals, tests = split_images(args.data, args.n_test, args.n_val, 512, args.train_data)
+    sets = {"val": torch.cat([centre_crop(im) for im in vals]).to(device),
+            "test": torch.cat([centre_crop(im) for im in tests]).to(device)}
 
     net = TinyHoloNet(cfg, 8, "round", args.bits).to(device)  # train mode = continuous phase, no rounding
     ckpt = args.net_ckpt or {2: "results/2026-12-01_phase4-round-w8-b2-c512-s10k/ckpt.pt",
