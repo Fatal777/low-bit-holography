@@ -2,7 +2,7 @@
 
 Re-runs the K = 500, random-start optimisations with the hyperparameters already picked on the validation images
 (read from the saved metrics, so no new tuning), and evaluates the trained STE and mix networks. It reports
-per-image PSNR and SSIM on the 20 test images and draws side-by-side reconstructions.
+per-image PSNR and SSIM on the 20 test images and draws side-by-side reconstructions. LPIPS needs the optional 'perceptual' dependencies (pyproject.toml).
 
   .venv/bin/python experiments/phase4_examples.py
 """
@@ -16,6 +16,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+
+import lpips
 
 from holo import Config, seed_everything
 from holo.metrics import psnr, ssim
@@ -46,7 +48,10 @@ def main():
     out = R / f"{date.today()}_phase4-examples"
     out.mkdir(parents=True, exist_ok=True)
     test = torch.cat([centre_crop(im) for im in load_images("~/datasets/DIV2K/DIV2K_valid_HR")[-20:]]).to(dev)
-    res, rows = {}, ["| bits | method | PSNR (dB) | SSIM | saved PSNR (check) |", "|---|---|---|---|---|"]
+    # LPIPS (AlexNet, lower is better) wants RGB in [-1, 1]: repeat the grey channel
+    lp_net = lpips.LPIPS(net="alex", verbose=False).to(dev).eval()
+    lp = lambda x, y: lp_net(x.repeat(1, 3, 1, 1) * 2 - 1, y.repeat(1, 3, 1, 1) * 2 - 1).item()  # noqa: E731
+    res, rows = {}, ["| bits | method | PSNR (dB) | SSIM | LPIPS | saved PSNR (check) |", "|---|---|---|---|---|---|"]
     for bits, methods in METHODS.items():
         cfg = replace(Config(), bits=bits)
         recons = {}
@@ -71,10 +76,14 @@ def main():
             img = torch.cat([perceived(amps[i : i + 1], t) for i, t in enumerate(test.split(1))])
             p = [psnr(img[i : i + 1], test[i : i + 1]).item() for i in range(len(test))]
             s = [ssim(img[i : i + 1], test[i : i + 1]).item() for i in range(len(test))]
+            with torch.no_grad():
+                q = [lp(img[i : i + 1], test[i : i + 1]) for i in range(len(test))]
             res[f"{bits}bit|{label}"] = {"psnr": float(np.mean(p)), "ssim": float(np.mean(s)),
-                                         "psnr_per_image": p, "ssim_per_image": s, "saved_psnr": saved}
+                                         "lpips": float(np.mean(q)),
+                                         "psnr_per_image": p, "ssim_per_image": s, "lpips_per_image": q,
+                                         "saved_psnr": saved}
             check = "-" if saved is None else f"{saved:.2f}"
-            rows.append(f"| {bits} | {label} | {np.mean(p):.2f} | {np.mean(s):.3f} | {check} |")
+            rows.append(f"| {bits} | {label} | {np.mean(p):.2f} | {np.mean(s):.3f} | {np.mean(q):.3f} | {check} |")
             print(rows[-1], flush=True)
             recons[label] = img[list(SHOW)].cpu()
 

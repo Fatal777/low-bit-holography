@@ -326,17 +326,21 @@ larger problem is probably under-optimised, and we did not tune for $F = 8$.
 ### 5.6 What the numbers look like
 
 PSNR alone can hide structural failures, so we re-ran the main methods at $K = 500$ with their chosen
-hyperparameters, evaluated the trained networks, and added SSIM (`experiments/phase4_examples.py`). Re-running
+hyperparameters, evaluated the trained networks, and added SSIM and LPIPS [Zhang 2018] (AlexNet, grey channel
+repeated; lower is better) (`experiments/phase4_examples.py`). Re-running
 reproduced every saved PSNR to within 0.01 dB, and every output was checked to use only the $2^N$ levels.
 
 | bits | STE network | mix network | Adam-STE | flip (1 bit) / soft (2 bits) | anneal |
 |---|---|---|---|---|---|
-| 1 | 8.89 / 0.069 | 15.10 / 0.314 | 8.58 / 0.031 | 15.91 / 0.309 | **20.79 / 0.526** |
-| 2 | 14.19 / 0.248 | 17.44 / 0.356 | 23.64 / 0.649 | 23.18 / 0.620 | **24.61 / 0.708** |
+| 1 | 8.89 / 0.069 / 0.762 | 15.10 / 0.314 / 0.777 | 8.58 / 0.031 / 0.795 | 15.91 / 0.309 / 0.757 | **20.79 / 0.526 / 0.613** |
+| 2 | 14.19 / 0.248 / 0.798 | 17.44 / 0.356 / 0.734 | 23.64 / 0.649 / 0.503 | 23.18 / 0.620 / 0.526 | **24.61 / 0.708 / 0.443** |
 
-*Table 7. Test PSNR (dB) / SSIM, mean over 20 images. Iterative methods: 500 steps, random start.*
+*Table 7. Test PSNR (dB) / SSIM / LPIPS, mean over 20 images. Iterative methods: 500 steps, random start.*
 
-SSIM ranks the methods in the same order as PSNR at both depths. Figures 4 and 5 show why. At 1 bit, the
+SSIM ranks the methods in the same order as PSNR at both depths, and anneal has the best LPIPS at both depths.
+One result disagrees with PSNR. At 1 bit, LPIPS rates the mix network slightly *worse* than the STE network
+(0.777 vs 0.762), despite +6.2 dB PSNR. Both are poor (LPIPS above 0.75), and LPIPS rewards high-frequency
+texture, which speckle supplies. We therefore claim the 1-bit network gain only for the pixel metrics. Figures 4 and 5 show why. At 1 bit, the
 Adam-STE result is pure speckle and the STE network barely better. The flip result shows the scene under heavy
 noise, and anneal is the first result in which the scene is clearly legible. At 2 bits all iterative methods are
 recognisable, and anneal mainly gains in contrast and fine detail.
@@ -380,10 +384,10 @@ through) Gumbel head.
 
 **Limitations.** This is a simulation study. There is no real SLM, so no fringing field, phase non-linearity or
 level-dependent errors; real low-bit devices often have uneven levels. We used one propagation model (ideal ASM)
-and grey 512² crops of 20 test images, scored mainly with PSNR (SSIM for the main methods, Section 5.6). Hyperparameters were tuned per rule on 5 validation images,
+and grey 512² crops of 20 test images, scored mainly with PSNR (SSIM and LPIPS for the main methods, Section 5.6). Hyperparameters were tuned per rule on 5 validation images,
 and grid sizes differ (the soft baseline has the largest). The 5 validation images were among the training
 images of the network used for the net start. The network results come from a single training run per
-head, and the mix head was not converged. A learned perceptual metric (LPIPS) is **[TODO]**.
+head, and the mix head was not converged.
 
 **Future work.** Uneven SLM level sets (the chord geometry applies unchanged); 3D/multi-plane targets; using the
 chord head inside unrolled networks; a convergence analysis of the annealing schedule.
@@ -415,7 +419,7 @@ config and metrics to `results/<date>_<name>/`.
 .venv/bin/python experiments/phase4_train.py --head mix --bits 2 --width 8 --crop 512 --batch 4 --steps 10000 --lr 1e-3   # Table 5
 .venv/bin/python experiments/phase4_timing.py                   # Section 5.6
 .venv/bin/python experiments/phase4_figures.py                  # Figures 1-3 and the paired table
-.venv/bin/python experiments/phase4_examples.py                 # Table 7, Figures 4-5 (SSIM, example images)
+.venv/bin/python experiments/phase4_examples.py                 # Table 7, Figures 4-5 (SSIM, LPIPS, example images; needs pip install -e '.[perceptual]')
 ```
 
 Licensing note: all code is our own. Stanford's neural-holography code (CC BY-NC) was used as a reference only.
@@ -441,6 +445,8 @@ Licensing note: all code is our own. Stanford's neural-holography code (CC BY-NC
 - [QuATON 2023] H. Kariyawasam, R. Hettiarachchi, Q. Yang, A. Matlock, T. Nambara, H. Kusaka, Y. Kunai,
   P. T. C. So, E. S. Boyden, D. N. Wadduwage. *QuATON: quantization aware training of optical neurons.*
   arXiv:2310.03049, 2023; Optics Express 34(1), 2026.
+- [Zhang 2018] R. Zhang, P. Isola, A. A. Efros, E. Shechtman, O. Wang. *The unreasonable effectiveness of deep
+  features as a perceptual metric.* CVPR 2018.
 - [Seldowitz 1987] M. A. Seldowitz, J. P. Allebach, D. W. Sweeney. *Synthesis of digital holograms by direct
   binary search.* Applied Optics 26(14), 1987.
 - [Sha 2024] J. Sha, A. Wojcik, B. Wetherfield, J. Yu, T. D. Wilkinson. *Multi frame holograms batched
