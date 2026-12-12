@@ -4,8 +4,8 @@
 table can be rebuilt with the commands in the Reproducibility section.*
 
 > **Status of this draft.** The experiments are complete and checked, and the text is a first full pass. Items
-> marked **[TODO]** need work before submission: chiefly checking the bibliographic details of four references,
-> a longer network training run, and example reconstruction images.
+> marked **[TODO]** need work before submission: chiefly longer network training runs with several seeds, and a
+> larger evaluation set with a clean validation split.
 
 ---
 
@@ -85,10 +85,11 @@ per-image brightness scale, $\mathcal{L} = \lVert s|P_z u| - a\rVert^2$ with $s 
 **Quantisation in hologram optimisation.** The straight-through estimator [Bengio 2013] is the default in
 quantisation-aware hologram optimisation. Time-multiplexed Neural Holography [Choi 2022] optimises low-bit
 frames with a Gumbel-softmax relaxation [Jang 2017; Maddison 2017] and temperature annealing, and also
-considers sigmoid-type surrogates. Sha et al. [Sha 2024] optimise binary multi-frame holograms with a sigmoid
-relaxation and L-BFGS. Surrogate-gradient training of binary holograms has been studied by Eybposh et al.
-[Eybposh, TODO]. For optical neural networks, QuATON [QuATON 2023] compares STE, Gumbel-softmax and sigmoid
-relaxations for quantised phase elements. Before gradient methods, binary holograms were optimised by direct
+considers sigmoid-type surrogates. Sha et al. [Sha 2024] jointly optimise batches of binary-phase frames for time-multiplexing with a sigmoid
+relaxation and L-BFGS. Eybposh et al. [Eybposh 2022] optimise time-multiplexed binary holograms for
+micromirror devices (binary *amplitude*) with sigmoid surrogate gradients, both directly and for training
+networks. For optical neural networks, QuATON [QuATON 2023] trains quantised optical elements with a
+temperature-controlled soft quantiser built from shifted sigmoids. Before gradient methods, binary holograms were optimised by direct
 binary search (DBS) [Seldowitz 1987], which tests pixel flips one at a time. Our "flip" rule is a parallel,
 first-order version of DBS.
 
@@ -322,7 +323,33 @@ optimisation matters: independently optimised frames gain far less. Rounding con
 1 bit. Anneal flattens out after $F = 4$, but so does the continuous baseline. With a fixed 500-step budget the
 larger problem is probably under-optimised, and we did not tune for $F = 8$.
 
-### 5.6 Cost
+### 5.6 What the numbers look like
+
+PSNR alone can hide structural failures, so we re-ran the main methods at $K = 500$ with their chosen
+hyperparameters, evaluated the trained networks, and added SSIM (`experiments/phase4_examples.py`). Re-running
+reproduced every saved PSNR to within 0.01 dB, and every output was checked to use only the $2^N$ levels.
+
+| bits | STE network | mix network | Adam-STE | flip (1 bit) / soft (2 bits) | anneal |
+|---|---|---|---|---|---|
+| 1 | 8.89 / 0.069 | 15.10 / 0.314 | 8.58 / 0.031 | 15.91 / 0.309 | **20.79 / 0.526** |
+| 2 | 14.19 / 0.248 | 17.44 / 0.356 | 23.64 / 0.649 | 23.18 / 0.620 | **24.61 / 0.708** |
+
+*Table 7. Test PSNR (dB) / SSIM, mean over 20 images. Iterative methods: 500 steps, random start.*
+
+SSIM ranks the methods in the same order as PSNR at both depths. Figures 4 and 5 show why. At 1 bit, the
+Adam-STE result is pure speckle and the STE network barely better. The flip result shows the scene under heavy
+noise, and anneal is the first result in which the scene is clearly legible. At 2 bits all iterative methods are
+recognisable, and anneal mainly gains in contrast and fine detail.
+
+![Figure 4](../results/2026-12-12_phase4-examples/examples_1bit.png)
+
+*Figure 4. 1-bit reconstructions of two test images (PSNR / SSIM per image).*
+
+![Figure 5](../results/2026-12-12_phase4-examples/examples_2bit.png)
+
+*Figure 5. The same at 2 bits.*
+
+### 5.7 Cost
 
 Median time per step on one 512² image (Apple M3 Pro GPU, `experiments/phase4_timing.py`):
 
@@ -353,11 +380,10 @@ through) Gumbel head.
 
 **Limitations.** This is a simulation study. There is no real SLM, so no fringing field, phase non-linearity or
 level-dependent errors; real low-bit devices often have uneven levels. We used one propagation model (ideal ASM)
-and one metric (PSNR on grey 512² crops of 20 images). Hyperparameters were tuned per rule on 5 validation images,
+and grey 512² crops of 20 test images, scored mainly with PSNR (SSIM for the main methods, Section 5.6). Hyperparameters were tuned per rule on 5 validation images,
 and grid sizes differ (the soft baseline has the largest). The 5 validation images were among the training
 images of the network used for the net start. The network results come from a single training run per
-head, and the mix head was not converged. We report PSNR only; perceptual metrics and visual examples are
-**[TODO]**.
+head, and the mix head was not converged. A learned perceptual metric (LPIPS) is **[TODO]**.
 
 **Future work.** Uneven SLM level sets (the chord geometry applies unchanged); 3D/multi-plane targets; using the
 chord head inside unrolled networks; a convergence analysis of the annealing schedule.
@@ -389,6 +415,7 @@ config and metrics to `results/<date>_<name>/`.
 .venv/bin/python experiments/phase4_train.py --head mix --bits 2 --width 8 --crop 512 --batch 4 --steps 10000 --lr 1e-3   # Table 5
 .venv/bin/python experiments/phase4_timing.py                   # Section 5.6
 .venv/bin/python experiments/phase4_figures.py                  # Figures 1-3 and the paired table
+.venv/bin/python experiments/phase4_examples.py                 # Table 7, Figures 4-5 (SSIM, example images)
 ```
 
 Licensing note: all code is our own. Stanford's neural-holography code (CC BY-NC) was used as a reference only.
@@ -402,18 +429,22 @@ Licensing note: all code is our own. Stanford's neural-holography code (CC BY-NC
 - [Choi 2022] S. Choi, M. Gopakumar, Y. Peng, J. Kim, M. O'Toole, G. Wetzstein. *Time-multiplexed Neural
   Holography: a flexible framework for holographic near-eye displays with fast heavily-quantized spatial light
   modulators.* SIGGRAPH 2022. arXiv:2205.02367.
-- [Eybposh, TODO] M. H. Eybposh et al. Surrogate-gradient optimisation of binary holograms, SPIE.
-  **[TODO: find exact title, venue, year.]**
+- [Eybposh 2022] M. H. Eybposh, A. Moossavi, V. R. Curtis, N. C. Pégard. *Optimization of time-multiplexed
+  computer-generated holograms with surrogate gradients.* Proc. SPIE PC12014, Emerging Digital Micromirror
+  Device Based Systems and Applications XIV, 2022. doi:10.1117/12.2607781.
 - [Jang 2017] E. Jang, S. Gu, B. Poole. *Categorical reparameterization with Gumbel-softmax.* ICLR 2017.
 - [Maddison 2017] C. J. Maddison, A. Mnih, Y. W. Teh. *The Concrete distribution.* ICLR 2017.
 - [Matsushima 2009] K. Matsushima, T. Shimobaba. *Band-limited angular spectrum method for numerical simulation
   of free-space propagation in far and near fields.* Optics Express 17(22), 2009.
 - [Peng 2020] Y. Peng, S. Choi, N. Padmanaban, G. Wetzstein. *Neural Holography with camera-in-the-loop
   training.* ACM Trans. Graph. (SIGGRAPH Asia) 2020.
-- [QuATON 2023] *QuATON: quantization aware training of optical neurons.* arXiv:2310.03049.
-  **[TODO: authors.]**
+- [QuATON 2023] H. Kariyawasam, R. Hettiarachchi, Q. Yang, A. Matlock, T. Nambara, H. Kusaka, Y. Kunai,
+  P. T. C. So, E. S. Boyden, D. N. Wadduwage. *QuATON: quantization aware training of optical neurons.*
+  arXiv:2310.03049, 2023; Optics Express 34(1), 2026.
 - [Seldowitz 1987] M. A. Seldowitz, J. P. Allebach, D. W. Sweeney. *Synthesis of digital holograms by direct
   binary search.* Applied Optics 26(14), 1987.
-- [Sha 2024] Sha et al. Binary multi-frame hologram optimisation with sigmoid relaxation. Scientific Reports,
-  2024 (PMC11339257). **[TODO: full author list and title.]**
-- [Goodman] J. W. Goodman. *Introduction to Fourier Optics.* (Background on the twin image.)
+- [Sha 2024] J. Sha, A. Wojcik, B. Wetherfield, J. Yu, T. D. Wilkinson. *Multi frame holograms batched
+  optimization for binary phase spatial light modulators.* Scientific Reports 14, 19380, 2024.
+  doi:10.1038/s41598-024-70428-0.
+- [Goodman] J. W. Goodman. *Introduction to Fourier Optics*, 3rd ed. Roberts & Company, 2005. (Background on the
+  twin image.)
