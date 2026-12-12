@@ -79,7 +79,7 @@ def flip(a, cfg, init, K, frac):
     return ph
 
 
-def anneal(a, cfg, init, K, lr, tau_end, gumbel=False):
+def anneal(a, cfg, init, K, lr, tau_end, gumbel=False, tau0=1.0, amp_fn=None):
     """Relax each pixel to a weighted mix of the SLM levels, field = sum_k w_k exp(i*level_k) with
     w = softmax(logits / tau), and anneal tau from 1 to tau_end over K Adam steps; then take the top level.
 
@@ -90,20 +90,24 @@ def anneal(a, cfg, init, K, lr, tau_end, gumbel=False):
 
     gumbel=True is the prior-art variant (straight-through Gumbel-softmax with annealed temperature, as used
     in Time-multiplexed Neural Holography, Choi et al. 2022; our own implementation): Gumbel noise is added to
-    the logits, the forward pass uses the hard top level, the backward pass the soft mix."""
+    the logits, the forward pass uses the hard top level, the backward pass the soft mix.
+
+    tau0: starting temperature (tau falls geometrically from tau0 to tau0 * tau_end). amp_fn: field -> perceived
+    amplitude, for other propagation models (default: ASM, perceived_amp)."""
+    amp_fn = amp_fn or (lambda f: perceived_amp(f, cfg))
     levels = torch.arange(-(2**cfg.bits) // 2, 2**cfg.bits // 2, device=init.device) * (2 * math.pi / 2**cfg.bits)
     lv = levels.view(1, -1, 1, 1, 1)  # (1, L, 1, 1, 1) against logits (B, L, F, H, W)
     logits = torch.cos(lv - init.unsqueeze(1)).requires_grad_()
     opt = torch.optim.Adam([logits], lr=lr)
     for k in range(K):
-        tau = tau_end ** (k / max(1, K - 1))
+        tau = tau0 * tau_end ** (k / max(1, K - 1))
         z = logits - torch.empty_like(logits).exponential_().log() if gumbel else logits
         w = (z / tau).softmax(1)
         if gumbel:
             hard = torch.nn.functional.one_hot(w.argmax(1), w.shape[1]).movedim(-1, 1).to(w.dtype)
             w = hard - w.detach() + w
         field = (w * torch.exp(1j * lv)).sum(1)
-        loss = holo_loss(perceived_amp(field, cfg), a)
+        loss = holo_loss(amp_fn(field), a)
         opt.zero_grad()
         loss.backward()
         opt.step()
